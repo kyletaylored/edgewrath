@@ -1,5 +1,14 @@
 import { Color3, type Engine, Matrix, Vector3 } from "@babylonjs/core";
-import { ARENA_RADIUS, BLESSINGS, CLASSES, ENEMIES, ROUND_WIN_LINES, TAUNT_LINES, TICK_DT } from "@edgewrath/content";
+import {
+  ARENA_RADIUS,
+  BLESSINGS,
+  CLASSES,
+  ENEMIES,
+  ITEMS,
+  ROUND_WIN_LINES,
+  TAUNT_LINES,
+  TICK_DT,
+} from "@edgewrath/content";
 import {
   type ActionState,
   createFighter,
@@ -702,9 +711,17 @@ export class Session {
       case "ko":
         at(e.fighter, "ko", near(e.fighter));
         break;
-      case "swing":
-        at(e.fighter, e.heavy ? "swingHeavy" : "swingLight", near(e.fighter) * 0.9);
+      case "swing": {
+        // Ranged wind-ups get an audible tell so they can be parried by ear as well as by eye.
+        const it = ITEMS[e.item];
+        const act = e.heavy ? it.hold : it.tap;
+        const ranged = act.kind === "projectile" || act.kind === "hitscan" || act.kind === "fan";
+        // Guns and bows creak/click; spells and chords hum up.
+        const tell = it.category === "contraption" || e.item === "boneBow" ? "cock" : "charge";
+        if (ranged) at(e.fighter, tell, near(e.fighter));
+        else at(e.fighter, e.heavy ? "swingHeavy" : "swingLight", near(e.fighter) * 0.9);
         break;
+      }
       case "fire": {
         const cue: Cue =
           e.item === "pistol"

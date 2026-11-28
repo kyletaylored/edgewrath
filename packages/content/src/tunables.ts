@@ -64,3 +64,10 @@ export const MATCH = {
   roundEndPause: 3,
   disconnectGrace: 20,
 } as const;
+
+/**
+ * Every ranged attack must take at least this long from the start of its wind-up to impact at mid range
+ * (MID_RANGE m), quickened or not: a human needs ~0.25 s to react, then has to land the 0.25 s parry window.
+ */
+export const MIN_RANGED_REACTION = 0.4;
+export const MID_RANGE = 6;

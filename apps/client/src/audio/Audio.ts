@@ -49,7 +49,9 @@ export type Cue =
   | "uiConfirm"
   | "uiBack"
   | "dice"
-  | "crowd";
+  | "crowd"
+  | "cock"
+  | "charge";
 
 type Bus = "sfx" | "ui" | "music";
 const UI_CUES = new Set<Cue>(["uiHover", "uiClick", "uiConfirm", "uiBack", "dice"]);
@@ -528,6 +530,16 @@ export class GameAudio {
         [76, 81, 83, 88].forEach((n, i) => {
           this.tone(t, d, { at: i * 0.07, f0: midi(n), dur: 0.9, gain: 0.07 * g, attack: 0.06 });
         });
+        break;
+      case "cock":
+        // Hammer pulled back: the pistol's wind-up tell.
+        this.noise(t, d, { filter: "highpass", f0: 2800, dur: 0.03, gain: 0.3 * g, attack: 0.001 });
+        this.noise(t, d, { at: 0.09, filter: "bandpass", f0: 1800, q: 3, dur: 0.04, gain: 0.35 * g, attack: 0.001 });
+        break;
+      case "charge":
+        // A rising hum that peaks as the bolt leaves: the focus/instrument wind-up tell.
+        this.tone(t, d, { type: "sine", f0: 300, f1: 900, dur: 0.34, gain: 0.12 * g, attack: 0.2 });
+        this.tone(t, d, { type: "triangle", f0: 600, f1: 1800, dur: 0.34, gain: 0.05 * g, attack: 0.2 });
         break;
       case "crowd":
         // A roar: several broad noise bands swelling and fading, scaled by how big the moment was.

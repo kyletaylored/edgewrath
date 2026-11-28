@@ -274,6 +274,11 @@ in-game debug overlay.
   About a thousand faceless seated figures are one merged mesh drawn as tinted thin instances; they hop on crits,
   knockouts, guard breaks, parries and boss waves, with a synthesized crowd roar. Textures are canvas-painted, so
   the scene still needs no downloads. Gameplay geometry is unchanged.
+- **D-087** Ranged attacks must be parryable by reaction: from the start of the wind-up to impact at 6 m takes at
+  least `MIN_RANGED_REACTION` (0.4 s), quickened or not, enforced by a test over every item. Pistol tap wind-up
+  0.12 → 0.42 s (recovery 0.25 → 0.2 to keep its rate of fire close), pistol fan 0.15 → 0.45 s, staff bolt
+  30 → 22 m/s with a 0.3 → 0.36 s wind-up (quickened: 0.45 s to impact at 6 m). Each ranged wind-up plays an
+  audible tell (a hammer click for guns and bows, a rising hum for spells and chords).
 
 ## M1 acceptance status
 

@@ -1,4 +1,4 @@
-import { ARMOR_WEIGHTS, BLOCK, ITEMS, MOVE, RAGE, SORCERY } from "@edgewrath/content";
+import { ARMOR_WEIGHTS, BLOCK, ITEMS, MID_RANGE, MIN_RANGED_REACTION, MOVE, RAGE, SORCERY } from "@edgewrath/content";
 import { describe, expect, it } from "vitest";
 import type { SimState } from "../src/index.js";
 import { BTN, createSim, derivedStats, handItem, step } from "../src/index.js";
@@ -190,7 +190,7 @@ describe("class resources", () => {
     const cur = run(s, 2, (t) => [input({ buttons: t === 0 ? BTN.ABILITY : 0 })]);
     const after = run(cur, 2, (t) => [input({ buttons: t === 0 ? BTN.RIGHT : 0 })]);
     const a = after.fighters[0]?.action;
-    expect(a?.windup).toBeCloseTo(0.15, 3);
+    expect(a?.windup).toBeCloseTo(ITEMS.staff.tap.windup * SORCERY.quickenWindupMul, 3);
   });
 });
 
@@ -199,7 +199,9 @@ describe("contraption", () => {
     const gun = loadout("barbarian", "light", [[null, "pistol"]]);
     const s = fightingSim(gun, dummy(), 8);
     // Fan the hammer: empties the magazine.
-    let cur = run(s, 40, (t) => [input({ buttons: t < 10 ? BTN.RIGHT : 0 })]);
+    const fan = ITEMS.pistol.hold;
+    const fanTicks = Math.ceil((fan.windup + (fan.kind === "fan" ? fan.duration : 0)) / DT) + 6;
+    let cur = run(s, fanTicks, (t) => [input({ buttons: t < 10 ? BTN.RIGHT : 0 })]);
     expect(cur.fighters[0]?.ammo.mag).toBe(0);
     expect(cur.fighters[0]?.ammo.reload).toBeGreaterThan(0);
     cur = run(cur, Math.ceil(2.5 / DT) + 2, () => []);
@@ -248,5 +250,31 @@ describe("purity", () => {
     const before = JSON.stringify(s);
     step(s, [input({ buttons: BTN.RIGHT, my: 127 })], DT);
     expect(JSON.stringify(s)).toBe(before);
+  });
+});
+
+describe("ranged attacks are readable", () => {
+  it(`every ranged attack gives at least ${MIN_RANGED_REACTION} s to parry at mid range, even quickened`, () => {
+    for (const item of Object.values(ITEMS)) {
+      for (const act of [item.tap, item.hold]) {
+        if (act.kind === "melee" || act.kind === "beam") continue;
+        const travel = act.kind === "projectile" ? MID_RANGE / act.speed : 0;
+        // Quicken halves a focus's wind-up.
+        const windup = item.category === "focus" ? act.windup * SORCERY.quickenWindupMul : act.windup;
+        expect(windup + travel, `${item.id} ${act.kind}`).toBeGreaterThanOrEqual(MIN_RANGED_REACTION);
+      }
+    }
+  });
+
+  it("a block raised as the pistol fires parries the shot", () => {
+    const gun = loadout("barbarian", "light", [[null, "pistol"]]);
+    const s = fightingSim(gun, loadout("paladin", "light", [["shield", "sword"]]));
+    const windupTicks = Math.round(ITEMS.pistol.tap.windup / DT);
+    // Fighter 1 raises the block ~0.15 s before the shot lands: a human reacting to the 0.42 s wind-up.
+    const out = runCollect(s, windupTicks + 10, (t) => [
+      input({ buttons: t === 0 ? BTN.RIGHT : 0 }),
+      input({ buttons: t >= windupTicks - Math.round(0.15 / DT) ? BTN.BLOCK : 0 }),
+    ]);
+    expect(out.events.some((e) => e.type === "parry")).toBe(true);
   });
 });
