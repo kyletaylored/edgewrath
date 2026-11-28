@@ -1,8 +1,10 @@
+import type { HordeRun } from "./HordeRun.js";
 import type { Matchmaker } from "./Matchmaker.js";
 import type { MatchRoom } from "./MatchRoom.js";
 
 export interface Env {
   MatchRoom: DurableObjectNamespace<MatchRoom>;
+  HordeRun: DurableObjectNamespace<HordeRun>;
   Matchmaker: DurableObjectNamespace<Matchmaker>;
   ASSETS: Fetcher;
   /** edgewrath-api, reached same-origin at /api/* so the session cookie is shared. */
@@ -17,6 +19,7 @@ declare global {
   namespace Cloudflare {
     interface Env {
       MatchRoom: DurableObjectNamespace<MatchRoom>;
+      HordeRun: DurableObjectNamespace<HordeRun>;
       Matchmaker: DurableObjectNamespace<Matchmaker>;
     }
   }

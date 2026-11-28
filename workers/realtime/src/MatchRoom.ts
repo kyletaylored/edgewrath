@@ -9,7 +9,7 @@ import {
   recordMatch,
   resolveLoadout,
 } from "@edgewrath/db";
-import { decodeClient, encode, PROTOCOL_VERSION, type ServerMessage } from "@edgewrath/protocol";
+import { decodeClient, encode, PROTOCOL_VERSION, packState, type ServerMessage } from "@edgewrath/protocol";
 import { type FighterLoadout, hashSeed } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
@@ -145,6 +145,7 @@ export class MatchRoom extends Server<Env> {
     const snap = this.match.tick(now);
     if (snap) {
       const stats = this.match.stats();
+      const packed = packState(snap.state);
       for (const c of this.getConnections<ConnState>()) {
         const slot = c.state?.slot ?? -1;
         const p = slot >= 0 ? this.match.slots[slot] : null;
@@ -154,7 +155,7 @@ export class MatchRoom extends Server<Env> {
             tick: snap.tick,
             ack: p?.ack ?? 0,
             queued: p?.queue.length ?? 0,
-            state: snap.state,
+            state: packed,
             ev: snap.events,
             stats,
           }),

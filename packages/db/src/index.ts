@@ -9,10 +9,15 @@ import {
   CLASSES,
   type ClassId,
   CORE_STOCK,
+  GEM_IDS,
+  HORDE,
   ITEMS,
   type ItemId,
   LEVEL_CAP,
   MAX_CHARACTERS,
+  type MaterialId,
+  MYTHIC,
+  type MythicId,
   PVP_REWARDS,
   rotationFor,
   SELL_BACK,
@@ -47,6 +52,7 @@ export interface StashRow {
   price_paid: number;
   gems: string;
   created_at: number;
+  material?: string | null;
 }
 
 export interface StoredLoadout {
@@ -391,6 +397,7 @@ export function resolveLoadout(
     trait: c.trait,
     tiers,
     armorTier: armorRow?.tier ?? 0,
+    ...(armorRow?.material && armorRow.material in MYTHIC ? { armorMythic: armorRow.material as MythicId } : {}),
     tint: c.appearance ? ((JSON.parse(c.appearance) as Appearance).tint ?? 0) : 0,
   };
 }
@@ -565,6 +572,104 @@ export async function recordMatch(db: D1Database, m: MatchRecord, now = Date.now
   }
   await db.batch(stmts);
   return paid;
+}
+
+// ---------------------------------------------------------------- horde (written only by the HordeRun DO)
+
+export const MATERIAL_IDS: readonly MaterialId[] = [...GEM_IDS, "dragonscale"];
+
+/** SQL fragment adding validated material counts into wallet.materials (JSON). */
+function addMaterialsSql(drops: Partial<Record<MaterialId, number>>): { sql: string; binds: number[] } {
+  const keys = MATERIAL_IDS.filter((k) => (drops[k] ?? 0) > 0);
+  if (keys.length === 0) return { sql: "materials", binds: [] };
+  const parts = keys.map((k) => `'$.${k}', COALESCE(json_extract(materials, '$.${k}'), 0) + ?`);
+  return { sql: `json_set(materials, ${parts.join(", ")})`, binds: keys.map((k) => Math.floor(drops[k] ?? 0)) };
+}
+
+export interface HordeRecord {
+  id: string;
+  accountId: string;
+  characterId: string;
+  wave: number;
+  drops: Partial<Record<MaterialId, number>>;
+}
+
+/** Record a finished horde run and pay 10 gold + 20 XP per wave reached plus boss drops. Idempotent per run id. */
+export async function recordHordeRun(db: D1Database, r: HordeRecord, now = Date.now()) {
+  const gold = HORDE.goldPerWave * r.wave;
+  const xp = HORDE.xpPerWave * r.wave;
+  const ch = await db
+    .prepare("SELECT level, xp FROM characters WHERE id = ? AND account_id = ?")
+    .bind(r.characterId, r.accountId)
+    .first<{ level: number; xp: number }>();
+  if (!ch) return null;
+  const next = levelFor(ch.level, ch.xp + xp);
+  const mat = addMaterialsSql(r.drops);
+  const [ins] = await db.batch([
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO horde_runs (id, account_id, character_id, wave, rewards, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .bind(r.id, r.accountId, r.characterId, r.wave, JSON.stringify({ gold, xp, drops: r.drops }), now),
+    db
+      .prepare(`UPDATE wallet SET gold = gold + ?, materials = ${mat.sql} WHERE account_id = ? AND changes() = 1`)
+      .bind(gold, ...mat.binds, r.accountId),
+    db
+      .prepare("UPDATE characters SET level = ?, xp = ? WHERE id = ? AND account_id = ? AND changes() = 1")
+      .bind(next.level, next.xp, r.characterId, r.accountId),
+  ]);
+  if (!ins || ins.meta.changes !== 1) return null; // already recorded
+  return { gold, xp, level: next.level, wave: r.wave, drops: r.drops };
+}
+
+// ---------------------------------------------------------------- blacksmith
+
+export const BLACKSMITH = {
+  name: "Ingrid Anvilstein",
+  title: "Master Smith, Part-Time Philosopher",
+};
+
+/**
+ * Craft mythic armor: one atomic batch that spends gold and materials only if both suffice,
+ * then inserts the item only if that debit happened.
+ */
+export async function craftMythic(
+  db: D1Database,
+  accountId: string,
+  recipe: string,
+  weight: string,
+  now = Date.now(),
+): Promise<StashRow> {
+  if (!(recipe in MYTHIC)) throw new GameError(404, "Unknown recipe.");
+  if (!["light", "medium", "heavy"].includes(weight)) throw new GameError(400, "Pick light, medium or heavy.");
+  const m = MYTHIC[recipe as MythicId];
+  const id = newId("itm");
+  const [debit] = await db.batch([
+    db
+      .prepare(
+        `UPDATE wallet SET gold = gold - ?1, materials = json_set(materials, '$.${recipe}', COALESCE(json_extract(materials, '$.${recipe}'), 0) - ?2)
+         WHERE account_id = ?3 AND gold >= ?1 AND COALESCE(json_extract(materials, '$.${recipe}'), 0) >= ?2`,
+      )
+      .bind(m.cost.gold, m.cost.dragonscale, accountId),
+    db
+      .prepare(
+        "INSERT INTO stash_items (id, account_id, kind, base, tier, price_paid, gems, created_at, material) SELECT ?, ?, 'armor', ?, 3, ?, '[]', ?, ? WHERE changes() = 1",
+      )
+      .bind(id, accountId, weight, m.cost.gold, now, recipe),
+  ]);
+  if (!debit || debit.meta.changes !== 1)
+    throw new GameError(402, `Needs ${m.cost.dragonscale} ${m.name} and ${m.cost.gold} gold.`);
+  return {
+    id,
+    account_id: accountId,
+    kind: "armor",
+    base: weight,
+    tier: 3,
+    price_paid: m.cost.gold,
+    gems: "[]",
+    created_at: now,
+    material: recipe,
+  };
 }
 
 export type { ShopEntry };

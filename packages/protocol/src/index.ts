@@ -7,7 +7,7 @@ import {
   ITEMS,
   type ItemId,
 } from "@edgewrath/content";
-import type { FighterLoadout, InputFrame, SimEvent, SimState } from "@edgewrath/sim";
+import type { Fighter, FighterLoadout, InputFrame, SimEvent, SimState } from "@edgewrath/sim";
 
 export const PROTOCOL_VERSION = 1;
 /** Inputs are resent until acked; this bounds each message. */
@@ -16,7 +16,7 @@ export const MAX_INPUTS_PER_MESSAGE = 12;
 // ---------------------------------------------------------------- client → server
 
 export type ClientMessage =
-  | { t: "hello"; v: number; loadout: FighterLoadout; characterId?: string }
+  | { t: "hello"; v: number; loadout: FighterLoadout; characterId?: string; startWave?: number }
   | { t: "input"; frames: InputFrame[] }
   | { t: "ping"; id: number; c: number };
 
@@ -40,7 +40,7 @@ export type ServerMessage =
       /** Inputs buffered on the server for the receiving player (for latency tuning). */
       queued: number;
       /** Full authoritative state (events stripped; see `ev`). */
-      state: SimState;
+      state: PackedState;
       /** Events from the last few ticks, so a dropped snapshot doesn't lose hits. Dedupe by tick. */
       ev: [number, SimEvent[]][];
       stats: TickStats;
@@ -49,13 +49,57 @@ export type ServerMessage =
   | { t: "opponent"; status: "disconnected" | "reconnected"; grace: number }
   | { t: "end"; winner: number; reason: "ko" | "forfeit" }
   /** Server-granted rewards after a match. `guest` = not signed in, nothing paid. */
-  | { t: "rewards"; guest: boolean; gold: number; xp: number; level: number }
+  | {
+      t: "rewards";
+      guest: boolean;
+      gold: number;
+      xp: number;
+      level: number;
+      /** Horde runs: wave reached and materials gained. */
+      wave?: number;
+      drops?: Record<string, number>;
+    }
   | { t: "error"; message: string };
 
 // ---------------------------------------------------------------- matchmaker
 
 export type MatchmakerClientMessage = { t: "queue" } | { t: "leave" };
 export type MatchmakerServerMessage = { t: "queued"; waiting: number } | { t: "matched"; room: string };
+
+// ---------------------------------------------------------------- snapshot packing
+
+/**
+ * Snapshots carry the full state, but loadouts are deduplicated into a table: a horde wave has
+ * up to 25 enemies sharing a handful of loadouts. Lossless, so client prediction can re-simulate.
+ */
+export interface PackedState extends Omit<SimState, "fighters"> {
+  fighters: (Omit<Fighter, "loadout"> & { loadout: number })[];
+  loadouts: FighterLoadout[];
+}
+
+export function packState(state: SimState): PackedState {
+  const table: FighterLoadout[] = [];
+  const index = new Map<string, number>();
+  const fighters = state.fighters.map((f) => {
+    const key = JSON.stringify(f.loadout);
+    let i = index.get(key);
+    if (i === undefined) {
+      i = table.length;
+      table.push(f.loadout);
+      index.set(key, i);
+    }
+    return { ...f, loadout: i };
+  });
+  return { ...state, fighters, loadouts: table };
+}
+
+export function unpackState(p: PackedState): SimState {
+  const { loadouts, ...rest } = p;
+  return {
+    ...rest,
+    fighters: p.fighters.map((f) => ({ ...f, loadout: structuredClone(loadouts[f.loadout] as FighterLoadout) })),
+  };
+}
 
 export function encode(msg: ClientMessage | ServerMessage | MatchmakerClientMessage | MatchmakerServerMessage): string {
   return JSON.stringify(msg, roundReplacer);
@@ -130,7 +174,8 @@ export function decodeClient(raw: string): ClientMessage | null {
       if (!loadout) return null;
       const characterId =
         typeof r.characterId === "string" && /^[\w-]{1,64}$/.test(r.characterId) ? r.characterId : undefined;
-      return { t: "hello", v: clampInt(r.v, 0, 1000), loadout, characterId };
+      const startWave = typeof r.startWave === "number" ? clampInt(r.startWave, 1, 200) : undefined;
+      return { t: "hello", v: clampInt(r.v, 0, 1000), loadout, characterId, startWave };
     }
     case "input": {
       if (!Array.isArray(r.frames)) return null;

@@ -14,10 +14,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "MatchRoom", "class_name": "MatchRoom" },
-      { "name": "Matchmaker", "class_name": "Matchmaker" }
+      { "name": "Matchmaker", "class_name": "Matchmaker" },
+      { "name": "HordeRun", "class_name": "HordeRun" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom", "Matchmaker"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MatchRoom", "Matchmaker"] },
+    { "tag": "v2", "new_sqlite_classes": ["HordeRun"] }
+  ],
   "vars": { "ENVIRONMENT": "local" },
   "d1_databases": [
     {
@@ -46,7 +50,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "MatchRoom", "class_name": "MatchRoom" },
-          { "name": "Matchmaker", "class_name": "Matchmaker" }
+          { "name": "Matchmaker", "class_name": "Matchmaker" },
+          { "name": "HordeRun", "class_name": "HordeRun" }
         ]
       }
     },
@@ -66,7 +71,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "MatchRoom", "class_name": "MatchRoom" },
-          { "name": "Matchmaker", "class_name": "Matchmaker" }
+          { "name": "Matchmaker", "class_name": "Matchmaker" },
+          { "name": "HordeRun", "class_name": "HordeRun" }
         ]
       }
     }

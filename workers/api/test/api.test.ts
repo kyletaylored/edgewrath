@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { CORE_STOCK, STARTING_GOLD } from "@edgewrath/content";
-import { recordMatch } from "@edgewrath/db";
+import { recordHordeRun, recordMatch } from "@edgewrath/db";
 import { describe, expect, it } from "vitest";
 
 const BASE = "https://edgewrath.test";
@@ -267,9 +267,64 @@ describe("rewards (written by Durable Objects, not by any endpoint)", () => {
     expect(me.characters[0]?.wins).toBe(1);
   });
 
+  it("pays horde runs once, with materials, and the blacksmith crafts Dragonscale", async () => {
+    const cookie = await login("ivy");
+    const { character } = await newCharacter(cookie);
+    const accountId = (
+      await env.DB.prepare("SELECT account_id FROM characters WHERE id = ?")
+        .bind(character.id)
+        .first<{ account_id: string }>()
+    )?.account_id as string;
+    const run = { id: "h_test_1", accountId, characterId: character.id, wave: 20, drops: { dragonscale: 5, ruby: 1 } };
+    const paid = await recordHordeRun(env.DB, run);
+    expect(paid).toMatchObject({ gold: 200, xp: 400, wave: 20 });
+    expect(await recordHordeRun(env.DB, run)).toBeNull(); // replay: idempotent
+    await recordHordeRun(env.DB, { ...run, id: "h_test_2" }); // a second dragon kill → 10 scales
+    // Too poor: 100 + 200 + 200 gold < 2000.
+    const poor = await api(cookie, "/api/blacksmith/craft", {
+      method: "POST",
+      body: JSON.stringify({ recipe: "dragonscale", weight: "light" }),
+    });
+    expect(poor.status).toBe(402);
+    await env.DB.prepare("UPDATE wallet SET gold = 2500 WHERE account_id = ?").bind(accountId).run();
+    const crafts = await Promise.all(
+      [1, 2, 3].map(() =>
+        api(cookie, "/api/blacksmith/craft", {
+          method: "POST",
+          body: JSON.stringify({ recipe: "dragonscale", weight: "light" }),
+        }),
+      ),
+    );
+    expect(crafts.filter((r) => r.status === 201).length).toBe(1);
+    const me = (await (await api(cookie, "/api/me")).json()) as {
+      wallet: { gold: number; materials: Record<string, number> };
+      stash: { id: string; material: string | null; kind: string }[];
+    };
+    expect(me.wallet.gold).toBe(500);
+    expect(me.wallet.materials).toMatchObject({ dragonscale: 0, ruby: 2 });
+    const scale = me.stash.find((s) => s.material === "dragonscale");
+    expect(scale?.kind).toBe("armor");
+    // Equip it: the resolved loadout carries the mythic material.
+    const put = (await (
+      await api(cookie, `/api/characters/${character.id}/loadout`, {
+        method: "PUT",
+        body: JSON.stringify({
+          armor: scale?.id,
+          sets: [
+            [null, null],
+            [null, null],
+            [null, null],
+            [null, null],
+          ],
+        }),
+      })
+    ).json()) as { character: { resolved: { armorMythic?: string; armorTier: number } } };
+    expect(put.character.resolved.armorMythic).toBe("dragonscale");
+  });
+
   it("exposes no endpoint for reporting fight results", async () => {
     const cookie = await login("hank");
-    for (const p of ["/api/matches", "/api/rewards", "/api/match/result"]) {
+    for (const p of ["/api/matches", "/api/rewards", "/api/match/result", "/api/horde/result"]) {
       const res = await api(cookie, p, { method: "POST", body: "{}" });
       expect(res.status).toBe(404);
     }

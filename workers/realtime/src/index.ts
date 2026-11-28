@@ -1,6 +1,7 @@
 import { routePartykitRequest } from "partyserver";
 import type { Env } from "./env.js";
 
+export { HordeRun } from "./HordeRun.js";
 export { Matchmaker } from "./Matchmaker.js";
 export { MatchRoom } from "./MatchRoom.js";
 

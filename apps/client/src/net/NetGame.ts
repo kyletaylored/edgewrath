@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION,
   type ServerMessage,
   type TickStats,
+  unpackState,
 } from "@edgewrath/protocol";
 import {
   type Fighter,
@@ -201,13 +202,14 @@ export class NetGame implements GameMode {
         this.lastEventTick = tick;
       }
     }
-    this.snaps.push({ tick: m.tick, state: m.state });
+    const full = unpackState(m.state);
+    this.snaps.push({ tick: m.tick, state: full });
     if (this.snaps.length > 40) this.snaps.shift();
     if (this.renderTick === 0) this.renderTick = m.tick - INTERP_TICKS;
 
     // Reconcile: start from the authoritative state and replay inputs the server hasn't applied yet.
     this.pending = this.pending.filter((p) => p.seq > m.ack);
-    let s = m.state;
+    let s = full;
     for (const p of this.pending) s = step(s, this.inputsFor(p), TICK_DT);
     const before = this.predicted?.fighters[this.localId];
     const after = s.fighters[this.localId];

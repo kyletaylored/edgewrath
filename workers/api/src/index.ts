@@ -6,12 +6,14 @@
  * Rule (PRD §4.5): no endpoint here accepts a fight outcome from the client.
  * Only the realtime Durable Objects write rewards.
  */
-import { SELL_BACK, xpToNext } from "@edgewrath/content";
+import { MYTHIC, SELL_BACK, xpToNext } from "@edgewrath/content";
 import {
   type AccountRow,
   accountFromRequest,
+  BLACKSMITH,
   buy,
   type CharacterRow,
+  craftMythic,
   createCharacter,
   createGuestAccount,
   createSession,
@@ -77,7 +79,14 @@ function characterJson(c: CharacterRow, stash: StashRow[]) {
 }
 
 function stashJson(s: StashRow) {
-  return { id: s.id, kind: s.kind, base: s.base, tier: s.tier, sellPrice: Math.floor(s.price_paid * SELL_BACK) };
+  return {
+    id: s.id,
+    kind: s.kind,
+    base: s.base,
+    tier: s.tier,
+    material: s.material ?? null,
+    sellPrice: Math.floor(s.price_paid * SELL_BACK),
+  };
 }
 
 async function me(env: Env, account: AccountRow) {
@@ -255,6 +264,19 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (typeof b.sku !== "string") throw new GameError(400, "sku required.");
     const item = await buy(env.DB, account.id, b.sku);
     return json({ item: stashJson(item), wallet: await walletOf(env.DB, account.id) });
+  }
+
+  if (path === "/api/blacksmith" && method === "GET") {
+    return json({
+      ...BLACKSMITH,
+      recipes: Object.entries(MYTHIC).map(([id, m]) => ({ id, name: m.name, cost: m.cost, bonus: m.setBonusText })),
+      wallet: await walletOf(env.DB, account.id),
+    });
+  }
+  if (path === "/api/blacksmith/craft" && method === "POST") {
+    const b = await body(req);
+    const item = await craftMythic(env.DB, account.id, String(b.recipe ?? ""), String(b.weight ?? ""));
+    return json({ item: stashJson(item), wallet: await walletOf(env.DB, account.id) }, 201);
   }
 
   const sellMatch = path.match(/^\/api\/stash\/([\w-]+)\/sell$/);
