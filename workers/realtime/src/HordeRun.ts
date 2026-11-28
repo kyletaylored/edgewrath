@@ -124,7 +124,8 @@ export class HordeRun extends Server<Env> {
     const snap = run.tick(now);
     // Bigger crowds: snapshot at 15 Hz (every other tick) to keep bandwidth sane.
     const every = run.state.fighters.length > 4 ? 2 : 1;
-    if (snap && snap.tick % every === 0) {
+    // Always send the tick the run ends on: skipping it left clients predicting a fight the server had finished.
+    if (snap && (snap.tick % every === 0 || run.ended)) {
       const packed = packState(snap.state);
       for (const c of this.getConnections<ConnState>()) {
         if (c.state?.key !== run.key) continue;

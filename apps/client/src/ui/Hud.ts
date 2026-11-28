@@ -281,14 +281,10 @@ export class Hud {
     }
   }
 
-  /** Where free-aim attacks are heading (hidden while locked on, when the lock reticle takes over). */
-  setCrosshair(pos: { x: number; y: number } | null): void {
-    if (!pos) {
-      this.crosshair.hidden = true;
-      return;
-    }
-    this.crosshair.hidden = false;
-    this.crosshair.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
+  /** Screen-center crosshair for free aim (hidden while locked on, when the lock reticle takes over). */
+  setCrosshair(visible: boolean): void {
+    if (this.crosshair.hidden === !visible) return;
+    this.crosshair.hidden = !visible;
   }
 
   setReticle(pos: { x: number; y: number } | null): void {

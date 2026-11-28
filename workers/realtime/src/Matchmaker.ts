@@ -7,7 +7,7 @@ import {
   ratingOf,
   resolveLoadout,
 } from "@edgewrath/db";
-import { encode, type MatchmakerServerMessage } from "@edgewrath/protocol";
+import { encode, type MatchmakerServerMessage, roomName } from "@edgewrath/protocol";
 import { type Connection, type ConnectionContext, getServerByName, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
 import { findPairs, type QueueEntry, type QueueMode, windowFor } from "./matchmaking.js";
@@ -104,7 +104,7 @@ export class Matchmaker extends Server<Env> {
       const cb = this.getConnection<QueueState>(b.id);
       if (!ca || !cb) continue;
       for (const c of [ca, cb]) c.setState({ ...(c.state as QueueState), queued: false });
-      const room = `${a.mode === "ranked" ? "r" : "c"}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const room = roomName(a.mode === "ranked" ? "ranked" : "casual");
       const locationHint = nearestLocationHint(a, b);
       // Instantiate the room near both players (and tell it the mode) before they connect.
       await getServerByName(this.env.MatchRoom, room, {

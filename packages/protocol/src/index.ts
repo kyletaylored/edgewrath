@@ -208,3 +208,71 @@ export function decodeClient(raw: string): ClientMessage | null {
       return null;
   }
 }
+
+// ---------------------------------------------------------------- room names
+
+const ROOM_ADJECTIVES = [
+  "brave",
+  "soggy",
+  "grumpy",
+  "sneaky",
+  "spicy",
+  "tiny",
+  "loud",
+  "moist",
+  "dusty",
+  "fancy",
+  "jolly",
+  "salty",
+  "rusty",
+  "smug",
+  "wobbly",
+  "cursed",
+  "gilded",
+  "sleepy",
+  "feral",
+  "polite",
+  "crispy",
+  "noble",
+  "shiny",
+  "stern",
+];
+const ROOM_NOUNS = [
+  "goblin",
+  "lute",
+  "teapot",
+  "badger",
+  "anvil",
+  "turnip",
+  "wizard",
+  "mimic",
+  "gnome",
+  "dragon",
+  "bard",
+  "skeleton",
+  "potato",
+  "cleric",
+  "kobold",
+  "owlbear",
+  "tankard",
+  "crown",
+  "griffin",
+  "pickle",
+  "rogue",
+  "paladin",
+  "toad",
+  "duck",
+];
+
+/**
+ * Human-readable room name, e.g. "grumpy-moist-badger-4821" (or "horde-…" with a prefix). Two adjectives, a noun and
+ * four digits give ~124M names, plenty to keep concurrent quick matches apart. Safe for PartyServer room ids.
+ */
+export function roomName(prefix = "", rand: () => number = Math.random): string {
+  const pick = <T>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)] as T;
+  const a = pick(ROOM_ADJECTIVES);
+  let b = pick(ROOM_ADJECTIVES);
+  if (b === a) b = pick(ROOM_ADJECTIVES);
+  const name = `${a}-${b}-${pick(ROOM_NOUNS)}-${1000 + Math.floor(rand() * 9000)}`;
+  return prefix ? `${prefix}-${name}` : name;
+}

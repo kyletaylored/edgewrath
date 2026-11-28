@@ -194,8 +194,10 @@ export class NetGame implements GameMode {
         break;
       case "end":
         window.setTimeout(() => this.rewardsResolve(null), 6000);
+        // Any end is final (KO, forfeit, horde wipe): freeze on it so the server closing the socket a few
+        // seconds later isn't read as a dropped connection.
+        this.forcedEnd = { winner: m.winner };
         if (m.reason === "forfeit") {
-          this.forcedEnd = { winner: m.winner };
           this.opts.onStatus(m.winner === this.localId ? "Opponent forfeited. A win is a win." : "You forfeited.");
         }
         break;
@@ -260,7 +262,8 @@ export class NetGame implements GameMode {
   }
 
   tick(input: InputFrame): void {
-    if (!this.predicted) return;
+    // Once the server has ended the match, stop predicting: the last snapshot is the truth.
+    if (!this.predicted || this.forcedEnd) return;
     this.pending.push(input);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     this.send({ t: "input", frames: this.pending.slice(-MAX_INPUTS_PER_MESSAGE) });

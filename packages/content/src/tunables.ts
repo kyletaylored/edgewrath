@@ -18,7 +18,7 @@ export const MOVE = {
   baseSpeed: 5,
   lockedStrafeSpeed: 4,
   /** Movement multiplier while an attack is winding up / active / recovering. */
-  attackingSpeedMul: 0.3,
+  attackingSpeedMul: 0.45,
   blockingSpeedMul: 0.5,
   turnRate: 14, // rad/s
 } as const;
@@ -55,7 +55,12 @@ export const PROFICIENCY_PENALTY = {
 } as const;
 
 /** Melee sweep arc, centered on facing (radians each side). */
-export const MELEE_ARC = (65 * Math.PI) / 180;
+export const MELEE_ARC = (90 * Math.PI) / 180;
+
+/** Melee swings carry the attacker forward over the end of the wind-up and the active frames (m). */
+export const MELEE_LUNGE = { light: 0.7, heavy: 1.2 } as const;
+/** Horde runs play faster than duels: the player moves this much quicker. */
+export const HORDE_PLAYER_SPEED_MUL = 1.15;
 
 export const MATCH = {
   roundsToWin: 2,

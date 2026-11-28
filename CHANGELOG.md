@@ -11,6 +11,20 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+### Changed
+
+- Bigger, faster fights: melee swings lunge forward (0.7 m light, 1.2 m heavy) with a 90° arc (was 65°), and you
+  keep 45% of your speed while attacking (was 30%). In horde runs the player moves 15% faster and every enemy 25%.
+- The free-aim crosshair stays fixed at screen center, and the camera looks further ahead so the center matches
+  where shots go.
+- Rooms get readable names like `grumpy-moist-badger-4821` (and `casual-…`, `ranked-…`, `horde-…`) instead of
+  random hex ids.
+
+### Fixed
+
+- Losing a horde run online no longer looks like a dropped connection: the final snapshot is always sent, and the
+  client stops predicting once the server ends the match.
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

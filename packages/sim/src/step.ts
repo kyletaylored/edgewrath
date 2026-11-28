@@ -2,12 +2,14 @@ import {
   ARENA_RADIUS,
   DODGE,
   HOLD_THRESHOLD,
+  HORDE_PLAYER_SPEED_MUL,
   INSPIRATION,
   ITEMS,
   type ItemAction,
   type ItemId,
   MATCH,
   MELEE_ARC,
+  MELEE_LUNGE,
   METAMAGIC_CYCLE,
   MOVE,
   PALADIN,
@@ -358,11 +360,23 @@ function move(state: SimState, f: Fighter, input: InputFrame, dt: number): void 
   const dir = worldMove(input);
   const locked = f.lockTarget >= 0 ? state.fighters[f.lockTarget] : undefined;
   let speed = (locked ? MOVE.lockedStrafeSpeed : MOVE.baseSpeed) * ds.moveSpeedMul;
+  if (state.config.mode === "horde" && f.team === 0) speed *= HORDE_PLAYER_SPEED_MUL;
   if (f.action) speed *= MOVE.attackingSpeedMul;
   if (f.chill > 0) speed *= SCHOOL_TUNING.frostChill.speedMul;
   if (f.block >= 0) speed *= MOVE.blockingSpeedMul;
   f.vx = dir.x * speed;
   f.vz = dir.z * speed;
+  // Melee lunge: the swing carries the attacker forward, so attacks cover ground and read bigger.
+  const a = f.action;
+  if (a && a.kind === "melee") {
+    const start = a.windup * 0.6;
+    const end = a.windup + a.active;
+    if (a.t > start && a.t < end) {
+      const v = (a.heavy ? MELEE_LUNGE.heavy : MELEE_LUNGE.light) / Math.max(0.05, end - start);
+      f.vx += Math.sin(f.face) * v;
+      f.vz += Math.cos(f.face) * v;
+    }
+  }
   f.x += f.vx * dt;
   f.z += f.vz * dt;
 

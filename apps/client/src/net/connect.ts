@@ -1,4 +1,4 @@
-import { encode, type MatchmakerServerMessage } from "@edgewrath/protocol";
+import { encode, type MatchmakerServerMessage, roomName } from "@edgewrath/protocol";
 import type { FighterLoadout } from "@edgewrath/sim";
 import PartySocket from "partysocket";
 import type { GameMode } from "../game/types.js";
@@ -86,7 +86,7 @@ export async function connectOnline(choice: OnlineChoice, opts: ConnectOptions):
   );
   const horde = choice.mode === "horde";
   const room = horde
-    ? `h-${crypto.randomUUID().slice(0, 18)}`
+    ? roomName("horde")
     : (choice.room ?? (await quickMatch(host, guest, opts.onStatus, !!choice.ranked, choice.characterId)));
   const game = new NetGame({
     host,

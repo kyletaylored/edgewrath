@@ -171,7 +171,7 @@ export class Session {
     this.hud.setVisible(false);
     this.hudShown = false;
     this.hud.setReticle(null);
-    this.hud.setCrosshair(null);
+    this.hud.setCrosshair(false);
     // Horde HUD (wave counter, blessing picker, active blessings) must not leak into the next match.
     this.hud.setHorde(null, 0, () => {});
     this.lastFrame = null;
@@ -461,12 +461,8 @@ export class Session {
             frame.tick ?? 0,
           );
           this.hud.setReticle(locked ? this.project(locked.x, 1.3, locked.z) : null);
-          // Free aim: the crosshair marks a point 12 m along the fighter's facing, at chest height.
-          this.hud.setCrosshair(
-            locked || me.hp <= 0
-              ? null
-              : this.project(myPose.x + Math.sin(myPose.face) * 12, 1.25, myPose.z + Math.cos(myPose.face) * 12),
-          );
+          // Free aim: the crosshair stays fixed at screen center, where the camera (and so the fighter) aims.
+          this.hud.setCrosshair(!locked && me.hp > 0);
         }
         // The Bard's backing track plays whenever a Bard is in the fight, locked to the sim's beat.
         const bard = frame.fighters.some((f) => f.loadout.cls === "bard");

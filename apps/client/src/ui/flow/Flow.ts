@@ -21,6 +21,7 @@ import {
   TRAITS,
   type TraitId,
 } from "@edgewrath/content";
+import { roomName } from "@edgewrath/protocol";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
 import { LocalGame } from "../../game/LocalGame.js";
 import type { Session } from "../../game/Session.js";
@@ -1384,7 +1385,7 @@ export class Flow {
           <p class="small">Wave 5: Giant Skeleton · 10: Goblin King · 15: Bone Sorcerer · 20: the Dragon (drops Dragonscale).</p>`;
       } else if (st.mode === "room") {
         body = `<h4>Room code</h4><p class="small">Both players type the same code. Share it however you like — shouting works.</p>
-          <div class="room-row"><input id="wz-room" type="text" maxlength="24" value="${esc(st.room)}" spellcheck="false" /><button id="wz-reroll" title="New code" aria-label="New code">${icon("dice")}</button></div>`;
+          <div class="room-row"><input id="wz-room" type="text" maxlength="40" value="${esc(st.room)}" spellcheck="false" /><button id="wz-reroll" title="New code" aria-label="New code">${icon("dice")}</button></div>`;
       }
       this.mount(
         "wizard",
@@ -1522,9 +1523,5 @@ interface WizardState {
 }
 
 function randomRoom(): string {
-  const words = ["moist", "brave", "soggy", "loud", "tiny", "grumpy", "sneaky", "spicy"];
-  const nouns = ["goblin", "lute", "teapot", "badger", "anvil", "turnip", "wizard", "mimic"];
-  const w = words[Math.floor(Math.random() * words.length)];
-  const n = nouns[Math.floor(Math.random() * nouns.length)];
-  return `${w}-${n}-${Math.floor(Math.random() * 90 + 10)}`;
+  return roomName();
 }

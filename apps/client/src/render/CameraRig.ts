@@ -88,7 +88,8 @@ export class CameraRig {
     if (target) {
       look = new Vector3(player.x * 0.6 + target.x * 0.4, 1.3, player.z * 0.6 + target.z * 0.4);
     } else {
-      look = new Vector3(player.x + fx * 2, 1.4, player.z + fz * 2);
+      // Look 5 m ahead so the screen-center crosshair sits close to the line shots and bolts travel.
+      look = new Vector3(player.x + fx * 5, 1.5, player.z + fz * 5);
     }
     look.x += rx * this.shoulder * 0.6;
     look.z += rz * this.shoulder * 0.6;

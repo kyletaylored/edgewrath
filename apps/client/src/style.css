@@ -890,8 +890,8 @@ kbd {
 /* Free-aim crosshair: a small open cross, quiet until something is in it. */
 .crosshair {
   position: absolute;
-  left: -9px;
-  top: -9px;
+  left: calc(50% - 9px);
+  top: calc(50% - 9px);
   width: 18px;
   height: 18px;
   pointer-events: none;
