@@ -6,10 +6,13 @@ export const BUILD =
     ? __BUILD__
     : { version: "0.0.0", ahead: 0, sha: "", dirty: false, time: new Date(0).toISOString() };
 
+/** Production custom domains (workers/realtime/wrangler.jsonc). */
+const PRODUCTION_HOSTS = ["edgewrath.dashtag.gripe", "edgewrath.kyletaylor.dev"];
+
 /** Which deployment this page is served from, by host. */
 export function environment(host = location.host): "production" | "dev" | "local" {
   if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return "local";
-  return host === "edgewrath.kyletaylor.dev" ? "production" : "dev";
+  return PRODUCTION_HOSTS.includes(host) ? "production" : "dev";
 }
 
 /** "v0.6.0+3", plus "-dirty" for uncommitted builds: commits past the release tag show as +N. */

@@ -59,7 +59,10 @@
       "name": "edgewrath-realtime",
       "vars": { "ENVIRONMENT": "production" },
       // Custom Domain: Cloudflare creates the DNS record and certificate on deploy.
-      "routes": [{ "pattern": "edgewrath.kyletaylor.dev", "custom_domain": true }],
+      "routes": [
+        { "pattern": "edgewrath.dashtag.gripe", "custom_domain": true },
+        { "pattern": "edgewrath.kyletaylor.dev", "custom_domain": true }
+      ],
       "d1_databases": [
         {
           "binding": "DB",

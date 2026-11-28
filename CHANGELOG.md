@@ -11,6 +11,10 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+### Changed
+
+- Production moves to edgewrath.dashtag.gripe; edgewrath.kyletaylor.dev keeps serving the same build.
+
 ## [0.7.0] - 2026-11-28
 
 ### Added
