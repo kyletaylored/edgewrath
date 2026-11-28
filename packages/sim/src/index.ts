@@ -2,6 +2,8 @@ export * from "./ai.js";
 export * from "./combat.js";
 export * from "./fighter.js";
 export * from "./hash.js";
+export * from "./horde.js";
+export * from "./hordeRunner.js";
 export * from "./input.js";
 export * from "./math.js";
 export * from "./replay.js";

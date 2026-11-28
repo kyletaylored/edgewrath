@@ -1,6 +1,5 @@
 import {
   ARENA_RADIUS,
-  BODY_RADIUS,
   DODGE,
   HOLD_THRESHOLD,
   ITEMS,
@@ -23,6 +22,7 @@ import {
   resetFighterForRound,
   spendStamina,
 } from "./fighter.js";
+import { updateHorde } from "./horde.js";
 import { BTN, type InputFrame, NEUTRAL_INPUT, yawToRad } from "./input.js";
 import { angleTo, distSqPointSegment, q, rayCircle, turnToward, wrapAngle } from "./math.js";
 import { rand } from "./rng.js";
@@ -61,21 +61,23 @@ export function step(prev: SimState, inputs: ReadonlyArray<InputFrame | undefine
   state.events = [];
   state.tick++;
 
-  updateMatch(state, dt);
+  const horde = state.config.mode === "horde";
+  if (horde) updateHorde(state, inputs, dt);
+  else updateMatch(state, dt);
   const fighting = state.match.phase === "fighting";
 
   for (const f of state.fighters) {
     const input = inputs[f.id] ?? NEUTRAL_INPUT;
-    if (fighting && f.hp > 0) processInput(state, f, input, dt);
+    if (fighting && f.hp > 0 && f.active) processInput(state, f, input, dt);
     else idle(f);
     f.prevButtons = input.buttons;
     f.prevSwap = input.swap;
   }
-  for (const f of state.fighters) updateTimers(state, f, dt);
-  for (const f of state.fighters) if (f.action) updateAction(state, f, dt);
+  for (const f of state.fighters) if (f.active) updateTimers(state, f, dt);
+  for (const f of state.fighters) if (f.action && f.active) updateAction(state, f, dt);
   resolveCollisions(state);
   updateProjectiles(state, dt);
-  if (fighting) checkRoundEnd(state);
+  if (fighting && !horde) checkRoundEnd(state);
   return state;
 }
 
@@ -86,8 +88,28 @@ function idle(f: Fighter): void {
   f.hold = [-1, -1];
 }
 
+/** Living fighters on another team. */
+export function isFoe(f: Fighter, o: Fighter): boolean {
+  return o.id !== f.id && o.team !== f.team && o.active && o.hp > 0;
+}
+
+/** Nearest living foe (1v1: the opponent; horde: the closest enemy). */
+export function nearestFoe(state: SimState, f: Fighter): Fighter | undefined {
+  let best: Fighter | undefined;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const o of state.fighters) {
+    if (!isFoe(f, o)) continue;
+    const d = (o.x - f.x) ** 2 + (o.z - f.z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
 function opponentOf(state: SimState, f: Fighter): Fighter | undefined {
-  return state.fighters.find((o) => o.id !== f.id && o.hp > 0);
+  return nearestFoe(state, f);
 }
 
 // ---------------------------------------------------------------- input
@@ -100,7 +122,10 @@ function processInput(state: SimState, f: Fighter, input: InputFrame, dt: number
   if (pressed & BTN.LOCK) {
     f.lockTarget = f.lockTarget >= 0 ? -1 : (opponentOf(state, f)?.id ?? -1);
   }
-  if (f.lockTarget >= 0 && !(state.fighters[f.lockTarget]?.hp ?? 0)) f.lockTarget = -1;
+  if (f.lockTarget >= 0) {
+    const t = state.fighters[f.lockTarget];
+    if (!t || !isFoe(f, t)) f.lockTarget = state.config.mode === "horde" && t ? (nearestFoe(state, f)?.id ?? -1) : -1;
+  }
 
   if (pressed & BTN.ABILITY) useAbility(state, f);
   if (pressed & BTN.TAUNT && !f.action && !f.dodge && f.stagger <= 0 && f.taunt <= 0) startTaunt(state, f);
@@ -297,7 +322,7 @@ function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): b
   if (f.stamina <= 0) return false;
 
   const prof = proficiencyMuls(f.loadout, item);
-  let dmgMul = prof.dmg * (f.rageActive > 0 ? RAGE.damageMul : 1);
+  let dmgMul = prof.dmg * (f.rageActive > 0 ? RAGE.damageMul : 1) * f.scale;
   let windup = act.windup;
   let meta = "none" as ActionState["meta"];
   if (item.category === "focus" && f.metamagic !== "none") {
@@ -408,17 +433,18 @@ function meleeSweep(
   const arc = a.heavy ? MELEE_ARC * 0.6 : MELEE_ARC;
   const samples = 4;
   for (const target of state.fighters) {
-    if (target.id === f.id || target.hp <= 0 || a.hitMask & (1 << target.id)) continue;
+    if (!isFoe(f, target) || a.hitMask & (1 << target.id)) continue;
+    const tr = target.radius;
     for (let i = 0; i <= samples; i++) {
       const p = p0 + ((p1 - p0) * i) / samples;
       const ang = f.face + dir * arc * (1 - 2 * p);
       const sx = Math.sin(ang);
       const sz = Math.cos(ang);
-      const tipX = f.x + sx * (reach + BODY_RADIUS * 0.5);
-      const tipZ = f.z + sz * (reach + BODY_RADIUS * 0.5);
+      const tipX = f.x + sx * (reach + f.radius * 0.5);
+      const tipZ = f.z + sz * (reach + f.radius * 0.5);
       const baseX = f.x + sx * 0.25;
       const baseZ = f.z + sz * 0.25;
-      if (distSqPointSegment(target.x, target.z, baseX, baseZ, tipX, tipZ) <= BODY_RADIUS * BODY_RADIUS) {
+      if (distSqPointSegment(target.x, target.z, baseX, baseZ, tipX, tipZ) <= tr * tr) {
         a.hitMask |= 1 << target.id;
         applyHit(state, f, target, { damage, poise, dmgMul: a.dmgMul, melee: true, fromX: f.x, fromZ: f.z });
         break;
@@ -444,8 +470,8 @@ function fireBolt(
     state.projectiles.push({
       id: state.nextId++,
       owner: f.id,
-      x: f.x + Math.sin(ang) * 0.6,
-      z: f.z + Math.cos(ang) * 0.6,
+      x: f.x + Math.sin(ang) * (f.radius + 0.15),
+      z: f.z + Math.cos(ang) * (f.radius + 0.15),
       vx: Math.sin(ang) * speed,
       vz: Math.cos(ang) * speed,
       traveled: 0,
@@ -465,8 +491,8 @@ function castRay(state: SimState, f: Fighter, angle: number, range: number): { t
   let best: Fighter | undefined;
   let bestT = range;
   for (const t of state.fighters) {
-    if (t.id === f.id || t.hp <= 0) continue;
-    const d = rayCircle(f.x, f.z, dx, dz, t.x, t.z, BODY_RADIUS, range);
+    if (!isFoe(f, t)) continue;
+    const d = rayCircle(f.x, f.z, dx, dz, t.x, t.z, t.radius, range);
     if (d >= 0 && d < bestT) {
       bestT = d;
       best = t;
@@ -534,6 +560,17 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
   }
 
   if (f.stagger > 0) f.stagger = Math.max(0, f.stagger - dt);
+  if (f.burn && f.hp > 0) {
+    const dmg = f.burn.dps * Math.min(dt, f.burn.t);
+    f.hp = Math.max(0, Math.round((f.hp - dmg) * 100) / 100);
+    f.burn.t -= dt;
+    if (f.burn.t <= 0) f.burn = null;
+    if (f.hp <= 0) {
+      f.action = null;
+      f.block = -1;
+      state.events.push({ type: "ko", fighter: f.id });
+    }
+  }
   if (f.taunt > 0) f.taunt = Math.max(0, f.taunt - dt);
   if (f.tauntCd > 0) f.tauntCd = Math.max(0, f.tauntCd - dt);
 
@@ -581,8 +618,8 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
     d.t += dt;
     if (stats.weight.dodge === "shoulder" && !d.checked) {
       for (const o of state.fighters) {
-        if (o.id === f.id || o.hp <= 0) continue;
-        if (Math.hypot(o.x - f.x, o.z - f.z) < BODY_RADIUS * 2 + 0.25) {
+        if (!isFoe(f, o)) continue;
+        if (Math.hypot(o.x - f.x, o.z - f.z) < f.radius + o.radius + 0.25) {
           d.checked = true;
           o.poise -= DODGE.shoulderCheckPoise;
           o.poiseTimer = 2;
@@ -607,11 +644,11 @@ function resolveCollisions(state: SimState): void {
     for (let j = i + 1; j < fs.length; j++) {
       const a = fs[i];
       const b = fs[j];
-      if (!a || !b || a.hp <= 0 || b.hp <= 0) continue;
+      if (!a || !b || a.hp <= 0 || b.hp <= 0 || !a.active || !b.active) continue;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d = Math.hypot(dx, dz);
-      const min = BODY_RADIUS * 2;
+      const min = a.radius + b.radius;
       if (d < min) {
         const nx = d > 1e-6 ? dx / d : 1;
         const nz = d > 1e-6 ? dz / d : 0;
@@ -623,8 +660,8 @@ function resolveCollisions(state: SimState): void {
       }
     }
   }
-  const limit = ARENA_RADIUS - BODY_RADIUS;
   for (const f of fs) {
+    const limit = ARENA_RADIUS - f.radius;
     const r = Math.hypot(f.x, f.z);
     if (r > limit) {
       f.x *= limit / r;
@@ -637,15 +674,25 @@ function resolveCollisions(state: SimState): void {
 function updateProjectiles(state: SimState, dt: number): void {
   const keep = [];
   for (const p of state.projectiles) {
+    const owner = state.fighters[p.owner];
+    // Bee Bolts: projectiles gently home in on the nearest foe.
+    if (owner && derivedStats(owner.loadout).blessings.some((b) => b.homing)) {
+      const t = nearestFoe(state, { ...owner, x: p.x, z: p.z });
+      if (t) {
+        const speed = Math.hypot(p.vx, p.vz);
+        const cur = Math.atan2(p.vx, p.vz);
+        const next = turnToward(cur, angleTo(p.x, p.z, t.x, t.z), 2.5 * dt);
+        p.vx = Math.sin(next) * speed;
+        p.vz = Math.cos(next) * speed;
+      }
+    }
     const nx = p.x + p.vx * dt;
     const nz = p.z + p.vz * dt;
     let consumed = false;
     for (const t of state.fighters) {
-      if (t.id === p.owner || t.hp <= 0) continue;
-      const r = BODY_RADIUS + p.radius;
+      if (!owner || !isFoe(owner, t)) continue;
+      const r = t.radius + p.radius;
       if (distSqPointSegment(t.x, t.z, p.x, p.z, nx, nz) <= r * r) {
-        const owner = state.fighters[p.owner];
-        if (!owner) continue;
         const res = applyHit(state, owner, t, {
           damage: p.damage,
           poise: p.poise,

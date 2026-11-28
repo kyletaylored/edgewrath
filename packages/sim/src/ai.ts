@@ -3,6 +3,7 @@ import { handItem } from "./fighter.js";
 import { BTN, type InputFrame, quantizeYaw } from "./input.js";
 import { angleTo } from "./math.js";
 import { rand } from "./rng.js";
+import { nearestFoe } from "./step.js";
 import type { Fighter, Hand, SimState } from "./types.js";
 
 export type AiMode = "dummy" | "sparring" | "brawler";
@@ -45,6 +46,7 @@ function preferredRange(f: Fighter): { hand: Hand; range: number } {
     const t = item.tap;
     const r = t.kind === "melee" ? t.reach + 0.6 : t.kind === "projectile" || t.kind === "hitscan" ? 9 : 2;
     if (h === 1 || r > best.range) best = { hand: h, range: r };
+    if (h === 1 && f.loadout.enemy) return best; // enemies lead with their main hand
     if (item.category === "focus" || item.category === "contraption") return { hand: h, range: r };
   }
   return best;
@@ -54,7 +56,7 @@ function preferredRange(f: Fighter): { hand: Hand; range: number } {
 export function aiInput(ai: AiState, state: SimState, me: number, dt: number): InputFrame {
   ai.seq++;
   const f = state.fighters[me];
-  const foe = state.fighters.find((o) => o.id !== me);
+  const foe = f ? nearestFoe(state, f) : undefined;
   const out: InputFrame = { seq: ai.seq, mx: 0, my: 0, yaw: 0, buttons: 0, swap: 0 };
   if (!f || !foe || state.match.phase !== "fighting" || f.hp <= 0) {
     ai.lockSent = false;
@@ -132,8 +134,12 @@ export function aiInput(ai: AiState, state: SimState, me: number, dt: number): I
   }
 
   if (dist <= pref.range + 0.3 && rand(ai) < aggression && !f.action && f.stamina > 15) {
-    const btn = pref.hand === 0 ? BTN.LEFT : BTN.RIGHT;
-    const item = handItem(f, pref.hand);
+    // Occasionally use the other hand if it holds something (e.g. the dragon's fire breath).
+    const other: Hand = pref.hand === 0 ? 1 : 0;
+    const hand: Hand =
+      handItem(f, other) && handItem(f, other) !== handItem(f, pref.hand) && rand(ai) < 0.25 ? other : pref.hand;
+    const btn = hand === 0 ? BTN.LEFT : BTN.RIGHT;
+    const item = handItem(f, hand);
     const heavy = rand(ai) < 0.3 && item !== null && ITEMS[item.id].hold.kind !== "fan";
     ai.holdButton = btn;
     ai.holdLeft = heavy ? HOLD_THRESHOLD + 0.05 : dt * 1.5;
