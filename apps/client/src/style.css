@@ -780,3 +780,90 @@ kbd {
   background: #d08fd8;
   border-color: #d08fd8;
 }
+
+/* ---------- sound control ---------- */
+#sound {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition:
+    background 0.15s var(--ease),
+    border-color 0.15s var(--ease);
+}
+#sound .mute {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(18, 17, 15, 0.8);
+  color: var(--ink-2);
+  font-size: 18px;
+  cursor: pointer;
+}
+#sound .mute:hover {
+  color: var(--ink);
+  border-color: var(--line-2);
+}
+#sound .mute[aria-pressed="true"] {
+  color: var(--ink-3);
+}
+#sound input {
+  width: 0;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--ink-2) var(--fill, 70%), var(--bg-4) var(--fill, 70%));
+  transition:
+    width 0.15s var(--ease),
+    opacity 0.15s var(--ease);
+  cursor: pointer;
+}
+#sound:hover,
+#sound:focus-within {
+  background: rgba(18, 17, 15, 0.86);
+  border-color: var(--line);
+}
+#sound:hover input,
+#sound:focus-within input {
+  width: 96px;
+  opacity: 1;
+  pointer-events: auto;
+  margin-left: 4px;
+}
+#sound input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 0;
+}
+#sound input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 0;
+}
+#sound input:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 4px;
+}
+/* In a match the bottom-right corner holds the controls hint; the top-right corner is free. */
+#hud:not([hidden]) ~ #sound {
+  top: 16px;
+  bottom: auto;
+}

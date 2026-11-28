@@ -25,6 +25,8 @@ import {
   Store,
   Sword,
   Swords,
+  Volume2,
+  VolumeX,
   Wand,
 } from "lucide";
 
@@ -78,6 +80,8 @@ const LUCIDE: Record<string, Node> = {
   store: Store,
   sword: Sword,
   swords: Swords,
+  volumeOn: Volume2,
+  volumeOff: VolumeX,
   wand: Wand,
 };
 

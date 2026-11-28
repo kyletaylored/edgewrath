@@ -8,6 +8,7 @@ type Hooks = {
     fighters: { hp: number; maxHp: number; lockTarget: number; stats: { hitsLanded: number }; setIndex: number }[];
   } | null;
   fps(): number;
+  audio: { heard: string[]; musicSteps: number };
 };
 
 function watchErrors(page: Page): string[] {
@@ -65,6 +66,13 @@ test("loads, fights the AI with injected input, and logs no console errors", asy
   const s = await page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state());
   expect(s).not.toBeNull();
   expect(s?.fighters[0]?.stats.hitsLanded ?? 0).toBeGreaterThan(0);
+
+  // Combat events reach the sound engine.
+  const heard = await page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.audio.heard);
+  expect(heard).toContain("fight");
+  expect(heard).toContain("swingLight");
+  expect(heard).toContain("swingHeavy");
+  expect(heard.some((c) => c === "hit" || c === "hitBlocked" || c === "crit")).toBe(true);
 
   // Item swap.
   await press(page, { swap: 2 }, 80);
@@ -174,5 +182,25 @@ test("offline horde run spawns a boss wave and the 1–3 keys pick a blessing", 
   await page.waitForFunction(() => (window as unknown as H).__edgewrath.state()?.horde.wave === 6, null, {
     timeout: 5_000,
   });
+  expect(errors).toEqual([]);
+});
+
+test("a Bard in the fight brings the backing track, and M mutes it", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?autostart=offline&seed=3&ai=dummy&training&cls=bard");
+  await waitForFight(page);
+  // Browsers only start audio after a gesture.
+  await page.mouse.click(10, 10);
+  const steps = () => page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.audio.musicSteps);
+  await page.waitForTimeout(1500);
+  const a = await steps();
+  expect(a).toBeGreaterThan(3);
+  await page.keyboard.press("KeyM");
+  await page.waitForTimeout(800);
+  const b = await steps();
+  await page.waitForTimeout(800);
+  expect(await steps()).toBe(b);
+  await expect(page.locator("#sound .mute")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("KeyM");
   expect(errors).toEqual([]);
 });

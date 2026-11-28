@@ -9,6 +9,7 @@ import {
   makeInput,
   type SimEvent,
 } from "@edgewrath/sim";
+import { audio, type Cue } from "../audio/Audio.js";
 import type { InputManager } from "../input/InputManager.js";
 import { AssetCache, cdnAvailable } from "../render/assets.js";
 import { CameraRig, type Pose } from "../render/CameraRig.js";
@@ -156,6 +157,7 @@ export class Session {
     this.clearPreview();
     this.fx.dispose();
     this.popups.clear();
+    audio.syncMusic(null);
     this.hud.setVisible(false);
     this.hudShown = false;
     this.hud.setReticle(null);
@@ -437,9 +439,14 @@ export class Session {
           );
           this.hud.setReticle(locked ? this.project(locked.x, 1.3, locked.z) : null);
         }
+        // The Bard's backing track plays whenever a Bard is in the fight, locked to the sim's beat.
+        const bard = frame.fighters.some((f) => f.loadout.cls === "bard");
+        const live = !this.paused && frame.match.phase !== "matchEnd";
+        audio.syncMusic(bard && live ? ((frame.tick ?? 0) + this.acc / TICK_DT) * TICK_DT : null);
         this.phaseAnnouncements(frame);
       }
     } else if (this.preview) {
+      audio.syncMusic(null);
       this.updatePreview(dt);
     } else {
       // Idle orbit behind the menu.
@@ -470,6 +477,7 @@ export class Session {
       if (m.phase === "matchEnd" && !this.matchEndFired) {
         this.matchEndFired = true;
         this.hud.announce(`The horde wins. You reached wave ${frame.horde.wave}.`, 3);
+        audio.play("defeat");
         window.setTimeout(() => this.callbacks.onMatchEnd(1, frame.localId), 1800);
       }
       return;
@@ -478,19 +486,26 @@ export class Session {
     if (key === this.lastPhase) return;
     this.lastPhase = key;
     const localId = frame.localId;
-    if (m.phase === "countdown")
+    if (m.phase === "countdown") {
       this.hud.announce(m.round === 1 ? "Round 1. Try not to die." : `Round ${m.round}`, 2.2);
-    if (m.phase === "fighting") this.hud.announce("Fight", 0.9);
+      audio.play("roundStart");
+    }
+    if (m.phase === "fighting") {
+      this.hud.announce("Fight", 0.9);
+      audio.play("fight");
+    }
     if (m.phase === "roundEnd") {
       const w = m.roundWinner;
       const line = ROUND_WIN_LINES[m.round % ROUND_WIN_LINES.length] ?? "";
       this.hud.announce(w === 2 ? "Draw. Everyone loses." : w === localId ? `Round won. ${line}` : "Round lost.", 2.5);
+      audio.play(w === localId ? "roundWon" : "roundLost");
     }
     if (m.phase === "matchEnd" && !this.matchEndFired) {
       this.matchEndFired = true;
       const winner = m.matchWinner;
       const cls = frame.fighters[winner]?.loadout.cls;
       this.hud.announce(winner === localId ? "Victory" : `Defeat. The ${cls ? CLASSES[cls].name : "foe"} wins`, 3);
+      audio.play(winner === localId ? "victory" : "defeat");
       window.setTimeout(() => this.callbacks.onMatchEnd(winner, localId), 1500);
     }
   }
@@ -501,7 +516,8 @@ export class Session {
 
   private onEvent(e: SimEvent, frame: RenderFrame): void {
     this.fx.onEvent(e);
-    if (this.demo) return; // keep menus clean: no popups from the attract-mode demo
+    if (this.demo) return; // keep menus clean: no popups or sounds from the attract-mode demo
+    this.sound(e, frame);
     switch (e.type) {
       case "hit": {
         const tp = this.poseOf(frame, e.target);
@@ -603,6 +619,119 @@ export class Session {
         if (pos && (e.type !== "metamagic" || id === frame.localId)) this.popups.text(pos.x, pos.y, text, e.type);
         break;
       }
+      default:
+        break;
+    }
+  }
+
+  /** Stereo position of a fighter on screen, -1..1. */
+  private panOf(frame: RenderFrame, id: number): number {
+    const p = this.poseOf(frame, id);
+    const pos = p ? this.project(p.x, 1.2, p.z) : null;
+    const w = window.innerWidth || 1;
+    return pos ? Math.max(-1, Math.min(1, ((pos.x / w) * 2 - 1) * 0.8)) : 0;
+  }
+
+  private sound(e: SimEvent, frame: RenderFrame): void {
+    const local = frame.localId;
+    const at = (id: number, cue: Cue, gain = 1) =>
+      audio.play(cue, { pan: id === local ? 0 : this.panOf(frame, id), gain });
+    // In a horde, enemies trading blows with nobody in particular sit a little lower in the mix.
+    const near = (a: number, b = a) => (a === local || b === local ? 1 : frame.horde ? 0.6 : 0.9);
+    switch (e.type) {
+      case "hit": {
+        const g = near(e.attacker, e.target);
+        if (e.fumble) at(e.attacker, "fumble", g);
+        else at(e.target, e.crit ? "crit" : e.blocked ? "hitBlocked" : "hit", g);
+        break;
+      }
+      case "parry":
+        at(e.target, "parry");
+        break;
+      case "evade":
+        at(e.target, "evade", near(e.target));
+        break;
+      case "dodge":
+        at(e.fighter, "dodge", near(e.fighter));
+        break;
+      case "stagger":
+        at(e.target, "stagger", near(e.target));
+        break;
+      case "guardBreak":
+        at(e.target, "guardBreak");
+        break;
+      case "ko":
+        at(e.fighter, "ko", near(e.fighter));
+        break;
+      case "swing":
+        at(e.fighter, e.heavy ? "swingHeavy" : "swingLight", near(e.fighter) * 0.9);
+        break;
+      case "fire": {
+        const cue: Cue =
+          e.item === "pistol"
+            ? "pistol"
+            : e.item === "boneBow"
+              ? "bow"
+              : e.item === "dragonBreath"
+                ? "breath"
+                : "spell";
+        at(e.fighter, cue, near(e.fighter));
+        break;
+      }
+      case "reload":
+        if (e.fighter === local) at(e.fighter, "reload");
+        break;
+      case "rage":
+        at(e.fighter, "rage");
+        break;
+      case "metamagic":
+        if (e.fighter === local) at(e.fighter, "metamagic");
+        break;
+      case "smiteArmed":
+        if (e.fighter === local && e.armed) at(e.fighter, "metamagic");
+        break;
+      case "onBeat":
+        if (e.fighter === local) at(e.fighter, "onBeat");
+        break;
+      case "mockery":
+        at(e.fighter, "mockery");
+        break;
+      case "anthem":
+        at(e.fighter, "anthem");
+        break;
+      case "smite":
+        at(e.target, "smite");
+        break;
+      case "layOnHands":
+        at(e.fighter, "heal");
+        break;
+      case "heal":
+        if (e.amount >= 1 && e.fighter === local) at(e.fighter, "heal", 0.7);
+        break;
+      case "smoke":
+        at(e.fighter, "smoke");
+        break;
+      case "sneak":
+        at(e.target, "sneak");
+        break;
+      case "shockwave":
+        at(e.fighter, "shockwave");
+        break;
+      case "taunt":
+        at(e.fighter, "taunt");
+        break;
+      case "waveStart":
+        audio.play(e.boss ? "bossWave" : "waveStart");
+        break;
+      case "waveCleared":
+        audio.play("waveCleared");
+        break;
+      case "drop":
+        audio.play("drop");
+        break;
+      case "blessing":
+        audio.play("blessing");
+        break;
       default:
         break;
     }

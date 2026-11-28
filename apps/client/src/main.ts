@@ -6,6 +6,7 @@ import "./ui/flow/flow.css";
 import { Engine } from "@babylonjs/core";
 import { CLASSES, type ClassId } from "@edgewrath/content";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
+import { audio } from "./audio/Audio.js";
 import { LocalGame } from "./game/LocalGame.js";
 import { LocalHorde } from "./game/LocalHorde.js";
 import { Session } from "./game/Session.js";
@@ -16,6 +17,7 @@ import { showDialog } from "./ui/dialog.js";
 import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
 import { Hud } from "./ui/Hud.js";
 import { Popups } from "./ui/Popups.js";
+import { mountSoundControl } from "./ui/SoundControl.js";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const hudRoot = document.getElementById("hud") as HTMLElement;
@@ -29,6 +31,7 @@ engine.setHardwareScalingLevel(Math.max(1, (window.devicePixelRatio || 1) / 1.5)
 const input = new InputManager(canvas);
 const hud = new Hud(hudRoot);
 const popups = new Popups(popupRoot);
+mountSoundControl();
 
 interface OfflineChoice {
   player: FighterLoadout;
@@ -206,6 +209,7 @@ async function startOnline(choice: OnlineChoice): Promise<void> {
 // Debug / test hooks (PRD §3.2: input must be injectable).
 const hooks = {
   input,
+  audio,
   session,
   engine,
   flow,

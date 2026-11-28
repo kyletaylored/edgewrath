@@ -251,6 +251,16 @@ in-game debug overlay.
   materials, the HUD's HP), like a character-sheet score. Items are loot cards: an art tile, the name, and a tilted
   tier stamp. The HUD's meters put the label and value above a slim track, and HP shows a tick every 20 HP.
   Panels stack below 900px; mobile controls are still out of scope.
+- **D-082** Audio is synthesized at runtime with Web Audio (`apps/client/src/audio/Audio.ts`). kenney.nl refuses
+  automated downloads, so no clips are fetched. Each sim event maps to a cue (swings, hits, blocks, parries, crits,
+  fumbles, dodges, shots, class abilities, waves, round and match results) panned by the fighter's screen position;
+  menu buttons tick on hover and click. A clip at `/cdn/audio/<cue>.ogg` listed in the R2 manifest replaces the synth
+  version of that cue, so a recorded pack can be dropped in later. The volume slider and mute (corner button or M)
+  are saved in localStorage.
+- **D-083** The Bard's backing track is a 120 BPM loop (A minor: Am F C G) generated on the sim's clock, not a
+  recording: each eighth note is scheduled from `tick × TICK_DT`, so the kick lands exactly where the sim counts a
+  beat (measured within 5 ms under frame jitter). It plays whenever a Bard is in the fight and stops on pause or at
+  match end.
 
 ## M1 acceptance status
 

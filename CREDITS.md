@@ -22,7 +22,7 @@ Planned sources (to be listed above with URL and license when added):
 | Pack | Source | License | Used for |
 |---|---|---|---|
 | Quaternius monsters | https://quaternius.com | CC0 | Goblins and the dragon (M4 uses tinted skeletons and a procedural dragon for now) |
-| Kenney props / UI / SFX | https://kenney.nl | CC0 | Props, UI, sound |
+| Kenney props / UI / SFX | https://kenney.nl | CC0 | Props, UI (sound is synthesized in-game today; Kenney clips can replace cues, D-082) |
 | Poly Haven / ambientCG | https://polyhaven.com, https://ambientcg.com | CC0 | Textures, HDRIs |
 
 ## Code libraries
