@@ -5,10 +5,22 @@ const ws = base.replace(/^http/, "ws");
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 async function player(name, cls) {
-  const r = await fetch(`${base}/api/auth/dev`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  const r = await fetch(`${base}/api/auth/dev`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
   const cookie = r.headers.get("set-cookie").split(";")[0];
-  const api = (p, init = {}) => fetch(`${base}${p}`, { ...init, headers: { "Content-Type": "application/json", Cookie: cookie } }).then((x) => x.json());
-  const ch = (await api("/api/characters", { method: "POST", body: JSON.stringify({ name: `${name} Ranked`, cls, trait: "gymRat", armor: "heavy" }) })).character;
+  const api = (p, init = {}) =>
+    fetch(`${base}${p}`, { ...init, headers: { "Content-Type": "application/json", Cookie: cookie } }).then((x) =>
+      x.json(),
+    );
+  const ch = (
+    await api("/api/characters", {
+      method: "POST",
+      body: JSON.stringify({ name: `${name} Ranked`, cls, trait: "gymRat", armor: "heavy" }),
+    })
+  ).character;
   return { name, cookie, api, ch };
 }
 
@@ -31,7 +43,9 @@ function fight(p, room) {
   return new Promise((resolve) => {
     const s = new WebSocket(`${ws}/parties/match-room/${room}`, { headers: { Cookie: p.cookie } });
     const st = { s, msgs: [], loadout: null, seq: 0 };
-    s.addEventListener("open", () => s.send(JSON.stringify({ t: "hello", v: 1, loadout: p.ch.resolved, characterId: p.ch.id })));
+    s.addEventListener("open", () =>
+      s.send(JSON.stringify({ t: "hello", v: 1, loadout: p.ch.resolved, characterId: p.ch.id })),
+    );
     s.addEventListener("message", (e) => {
       const m = JSON.parse(e.data);
       if (m.t === "snap") {
@@ -41,7 +55,12 @@ function fight(p, room) {
       st.msgs.push(m);
       if (m.t === "welcome") resolve(st);
     });
-    st.pump = setInterval(() => s.readyState === 1 && s.send(JSON.stringify({ t: "input", frames: [{ seq: ++st.seq, mx: 0, my: 0, yaw: 0, buttons: 0, swap: 0 }] })), 33);
+    st.pump = setInterval(
+      () =>
+        s.readyState === 1 &&
+        s.send(JSON.stringify({ t: "input", frames: [{ seq: ++st.seq, mx: 0, my: 0, yaw: 0, buttons: 0, swap: 0 }] })),
+      33,
+    );
   });
 }
 

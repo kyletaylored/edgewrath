@@ -32,6 +32,7 @@ const ITEM_MODEL_FOR: Partial<Record<ItemId, ItemModelKey>> = {
   greataxe: "greataxe",
   shield: "shield",
   staff: "staff",
+  dagger: "dagger",
   boneBlade: "skeletonBlade",
   boneBow: "skeletonCrossbow",
   goblinClub: "skeletonAxe",
@@ -102,7 +103,7 @@ export class KayKitFighterView implements FighterViewLike {
     this.handslots = [find("handslot.l") ?? null, find("handslot.r") ?? null];
 
     // Hide the props baked into the character file (we attach our own items) and collect body materials.
-    const builtInProps = /(_Axe|Axe_|Shield|Mug|Spellbook|Wand|Staff|Crossbow|Blade|Quiver)/i;
+    const builtInProps = /(_Axe|Axe_|Shield|Mug|Spellbook|Wand|Staff|Crossbow|Blade|Quiver|Sword|Knife|Throwable)/i;
     for (const m of root.getChildMeshes(false)) {
       const local = m.name.replace(prefix, "");
       if (builtInProps.test(local) || opts.hideMeshes?.test(local)) {
@@ -232,7 +233,21 @@ export class KayKitFighterView implements FighterViewLike {
       m.isPickable = false;
       this.shadows.addShadowCaster(m);
     };
-    if (id === "pistol") {
+    if (id === "lute") {
+      const body = MeshBuilder.CreateSphere(
+        `${node.name}_body`,
+        { diameterX: 0.26, diameterY: 0.08, diameterZ: 0.32, segments: 6 },
+        scene,
+      );
+      add(body, wood, 0, 0.05, 0.1);
+      add(
+        MeshBuilder.CreateBox(`${node.name}_neck`, { width: 0.05, height: 0.03, depth: 0.42 }, scene),
+        dark,
+        0,
+        0.06,
+        0.42,
+      );
+    } else if (id === "pistol") {
       add(
         MeshBuilder.CreateBox(`${node.name}_barrel`, { width: 0.06, height: 0.07, depth: 0.34 }, scene),
         dark,

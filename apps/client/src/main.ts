@@ -58,7 +58,8 @@ const session = new Session(engine, input, hud, popups, {
         : "";
       const waveLine = r?.wave ? `<p class="small">Reached wave ${r.wave}${drops ? ` · ${drops}` : ""}</p>` : "";
       if (r && !r.guest) {
-        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}!</b>` : ""}</p>${waveLine}`;
+        const ratingLine = r.rating ? `<p class="small">Ranked rating: <b>${r.rating}</b></p>` : "";
+        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}!</b>` : ""}</p>${waveLine}${ratingLine}`;
         await account.refresh();
       } else if (r?.guest) {
         rewardLine = `${waveLine}<p class="small">Guest match — sign in to earn gold and XP.</p>`;
@@ -147,6 +148,7 @@ const flow = new Flow({
         player,
         room: setup.mode === "room" ? setup.room : null,
         characterId: account.roster.mode === "account" ? profile.id : undefined,
+        ranked: setup.mode === "quick" && setup.ranked,
       });
     }
   },
@@ -268,6 +270,7 @@ type RewardMsg = {
   gold: number;
   xp: number;
   level: number;
+  rating?: number;
   wave?: number;
   drops?: Record<string, number>;
 };

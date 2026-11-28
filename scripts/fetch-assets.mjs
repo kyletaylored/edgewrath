@@ -22,6 +22,11 @@ const PACKS = [
     files: [
       "Characters/gltf/Barbarian.glb",
       "Characters/gltf/Mage.glb",
+      "Characters/gltf/Knight.glb",
+      "Characters/gltf/Rogue.glb",
+      "Characters/gltf/Rogue_Hooded.glb",
+      "Characters/gltf/knight_texture.png",
+      "Characters/gltf/rogue_texture.png",
       "Characters/gltf/barbarian_texture.png",
       "Characters/gltf/mage_texture.png",
       ...[
@@ -33,6 +38,8 @@ const PACKS = [
         "staff",
         "wand",
         "crossbow_1handed",
+        "dagger",
+        "shield_badge",
       ].flatMap((n) => [`Assets/gltf/${n}.gltf`, `Assets/gltf/${n}.bin`]),
       "Assets/gltf/barbarian_texture.png",
       "Assets/gltf/knight_texture.png",

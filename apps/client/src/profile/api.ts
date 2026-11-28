@@ -22,6 +22,11 @@ export interface ServerCharacter {
   losses: number;
   loadout: StoredLoadout;
   resolved: FighterLoadout;
+  skills: { casual: string[]; ranked: string[] };
+  skillPoints: number;
+  rankedBudget: number;
+  respecCost: number;
+  gearScore: number;
 }
 
 export interface StashItem {
@@ -38,6 +43,7 @@ export interface Me {
   wallet: { gold: number; materials: Record<string, number> };
   characters: ServerCharacter[];
   stash: StashItem[];
+  rating?: { rating: number; rd: number; classStats: Record<string, { w: number; l: number }> };
 }
 
 export interface ShopListing {
@@ -92,6 +98,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(loadout),
     }),
+  saveSkills: (id: string, skills: { casual?: string[]; ranked?: string[] }) =>
+    call<{ skills: { casual: string[]; ranked: string[] }; character: ServerCharacter }>(
+      `/api/characters/${id}/skills`,
+      {
+        method: "PUT",
+        body: JSON.stringify(skills),
+      },
+    ),
+  respec: (id: string) =>
+    call<{ cost: number; me: Me }>(`/api/characters/${id}/respec`, { method: "POST", body: "{}" }),
   deleteCharacter: (id: string) => call<Me>(`/api/characters/${id}`, { method: "DELETE" }),
   shop: () => call<ShopListing>("/api/shop"),
   buy: (sku: string) =>

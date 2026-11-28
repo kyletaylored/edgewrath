@@ -427,7 +427,14 @@ export class Session {
           const locked = lockedFighter && lockedFighter.hp > 0 ? (frame.poses[me.lockTarget] ?? null) : null;
           this.rig.update(dt, myPose, locked, this.paused ? 0 : snap.lookX, this.paused ? 0 : snap.lookY);
           // Loudmouth's flaw: the opponent sees your resource meter.
-          this.hud.update(dt, me, foe, frame.match, game.showFoeResource || foe?.loadout.trait === "loudmouth");
+          this.hud.update(
+            dt,
+            me,
+            foe,
+            frame.match,
+            game.showFoeResource || foe?.loadout.trait === "loudmouth",
+            frame.tick ?? 0,
+          );
           this.hud.setReticle(locked ? this.project(locked.x, 1.3, locked.z) : null);
         }
         this.phaseAnnouncements(frame);
@@ -512,6 +519,36 @@ export class Session {
         const p = this.poseOf(frame, e.target);
         const pos = p ? this.project(p.x, 2.4, p.z) : null;
         if (pos) this.popups.parry(pos.x, pos.y);
+        break;
+      }
+      case "onBeat":
+      case "mockery":
+      case "anthem":
+      case "smite":
+      case "layOnHands":
+      case "sneak":
+      case "smoke": {
+        const who = e.type === "mockery" || e.type === "smite" || e.type === "sneak" ? e.target : e.fighter;
+        if (e.type === "onBeat" && e.fighter !== frame.localId) break;
+        const p = this.poseOf(frame, who);
+        const pos = p ? this.project(p.x, 2.7, p.z) : null;
+        const text =
+          e.type === "onBeat"
+            ? `♪ On beat! (${e.insp})`
+            : e.type === "mockery"
+              ? e.interrupted
+                ? "MOCKED — INTERRUPTED!"
+                : "Mocked!"
+              : e.type === "anthem"
+                ? "♫ ANTHEM! ♫"
+                : e.type === "smite"
+                  ? `SMITE +${e.damage}`
+                  : e.type === "layOnHands"
+                    ? `+${Math.round(e.amount)} HP (Lay on Hands)`
+                    : e.type === "sneak"
+                      ? "Sneak attack!"
+                      : "Poof!";
+        if (pos) this.popups.text(pos.x, pos.y, text, e.type === "layOnHands" ? "heal" : "rage");
         break;
       }
       case "waveStart": {

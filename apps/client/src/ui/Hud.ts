@@ -1,4 +1,16 @@
-import { BLESSINGS, CLASSES, ENEMIES, ITEMS, MATCH, RAGE, SORCERY } from "@edgewrath/content";
+import {
+  BLESSINGS,
+  CLASSES,
+  ENEMIES,
+  INSPIRATION,
+  ITEMS,
+  MATCH,
+  PALADIN,
+  RAGE,
+  ROGUE,
+  SORCERY,
+  TICK_DT,
+} from "@edgewrath/content";
 import { type Fighter, type HordeState, handItem, hasContraption, type MatchState } from "@edgewrath/sim";
 import type { Device } from "../input/InputManager.js";
 import { prompt } from "../input/prompts.js";
@@ -179,7 +191,14 @@ export class Hud {
     this.reticle.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
   }
 
-  update(dt: number, me: Fighter, foe: Fighter | undefined, match: MatchState, showFoeResource: boolean): void {
+  update(
+    dt: number,
+    me: Fighter,
+    foe: Fighter | undefined,
+    match: MatchState,
+    showFoeResource: boolean,
+    tick = 0,
+  ): void {
     this.hp.set(me.hp, me.maxHp, `${Math.ceil(me.hp)} / ${me.maxHp}`, dt);
     this.stamina.set(me.stamina, me.maxStamina, undefined, dt);
     this.poise.set(me.poise, me.maxPoise, undefined, dt);
@@ -195,6 +214,43 @@ export class Hud {
       this.resource.root.classList.toggle("rage", true);
       this.resource.root.classList.toggle("ready", me.rage >= RAGE.max && !active);
       this.pips.textContent = "";
+    } else if (me.loadout.cls === "bard") {
+      const ab = prompt(this.device, "ability");
+      this.resource.set(
+        me.insp,
+        INSPIRATION.max,
+        me.anthem > 0 ? `ANTHEM ${me.anthem.toFixed(1)}s` : `INSPIRATION ${me.insp}/${INSPIRATION.max}`,
+        dt,
+      );
+      this.resource.root.classList.toggle("sorcery", true);
+      // Beat pulse: lights up within ±100 ms of each 120 BPM beat (same clock as the sim).
+      const beat = 60 / INSPIRATION.bpm;
+      const t = (tick * TICK_DT) % beat;
+      const on = Math.min(t, beat - t) <= INSPIRATION.window;
+      this.pips.innerHTML = `<span class="beat ${on ? "on" : ""}">♪</span> Hit on the beat · Mockery [${ab}] (2) · hold [${ab}] Anthem (3)`;
+    } else if (me.loadout.cls === "paladin") {
+      const ab = prompt(this.device, "ability");
+      const max = PALADIN.smiteCharges + 3;
+      this.resource.set(
+        me.smite,
+        Math.max(PALADIN.smiteCharges, Math.min(max, me.smite + (me.smiteArmed ? 1 : 0))),
+        me.smiteArmed ? "SMITE ARMED" : `SMITE ${me.smite}`,
+        dt,
+      );
+      this.resource.root.classList.toggle("rage", true);
+      this.pips.textContent = `Arm Smite [${ab}] · hold [${ab}] Lay on Hands${me.layUsed ? " (used)" : ""}`;
+    } else if (me.loadout.cls === "rogue") {
+      const ab = prompt(this.device, "ability");
+      const cd = me.smokeCd;
+      this.resource.set(
+        ROGUE.smokeCooldown - cd,
+        ROGUE.smokeCooldown,
+        cd > 0 ? `SMOKE ${cd.toFixed(1)}s` : `SMOKE READY [${ab}]`,
+        dt,
+      );
+      this.resource.root.classList.toggle("sorcery", true);
+      this.pips.textContent =
+        me.sneakT > 0 ? "SNEAK ATTACK READY" : "Sneak attack: after a dodge/parry, or from behind";
     } else {
       this.resource.set(me.sp, SORCERY.max, `SORCERY ${me.sp}/${SORCERY.max}`, dt);
       this.resource.root.classList.toggle("sorcery", true);
@@ -237,6 +293,10 @@ export class Hud {
       this.foeResource.root.hidden = !showFoeResource;
       if (showFoeResource) {
         if (foe.loadout.cls === "barbarian") this.foeResource.set(foe.rage, RAGE.max, "RAGE", dt);
+        else if (foe.loadout.cls === "bard") this.foeResource.set(foe.insp, INSPIRATION.max, "INSPIRATION", dt);
+        else if (foe.loadout.cls === "paladin") this.foeResource.set(foe.smite, PALADIN.smiteCharges, "SMITE", dt);
+        else if (foe.loadout.cls === "rogue")
+          this.foeResource.set(ROGUE.smokeCooldown - foe.smokeCd, ROGUE.smokeCooldown, "SMOKE", dt);
         else this.foeResource.set(foe.sp, SORCERY.max, "SP", dt);
       }
     }

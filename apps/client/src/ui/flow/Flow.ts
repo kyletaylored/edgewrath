@@ -8,8 +8,11 @@ import {
   type ClassId,
   ITEMS,
   type ItemId,
+  RANKED_SKILL_BUDGET,
   randomName,
   type ShopEntry,
+  SKILL_NODES,
+  SKILL_TREES,
   TIERS,
   TRAIT_IDS,
   TRAITS,
@@ -50,7 +53,7 @@ export type MatchSetup =
   | { mode: "duel"; opponent: ClassId; foeArmor: ArmorChoice; ai: AiMode }
   | { mode: "training"; opponent: ClassId }
   | { mode: "room"; room: string }
-  | { mode: "quick" }
+  | { mode: "quick"; ranked: boolean }
   | { mode: "horde"; startWave: number };
 
 export interface FlowDeps {
@@ -480,6 +483,7 @@ export class Flow {
         <div class="actions">
           <button id="ld-play" class="primary">Play as ${esc(sel.name.split(" ")[0] ?? sel.name)}</button>
           <button id="ld-gear">Gear</button>
+          <button id="ld-skills">Skills</button>
           <button id="ld-delete" class="danger">Delete</button>
           <button id="ld-back">Back</button>
         </div>
@@ -494,6 +498,7 @@ export class Flow {
     this.on(".slot[data-new]", "click", () => this.create());
     this.on("#ld-play", "click", () => this.wizard(sel));
     this.on("#ld-gear", "click", () => this.gear(sel, () => this.load(sel.id)));
+    this.on("#ld-skills", "click", () => this.skills(sel, () => this.load(sel.id)));
     this.on("#ld-back", "click", () => this.mainMenu());
     this.on("#ld-delete", "click", async (_e, el) => {
       if (el.dataset.armed) {
@@ -521,11 +526,6 @@ export class Flow {
       armor: CLASSES.barbarian.defaultArmor,
       tint: 0,
     };
-    const locked = [
-      { name: "Bard", text: "Inspiration on the beat" },
-      { name: "Paladin", text: "Smites and self-heals" },
-      { name: "Rogue", text: "Sneak attacks & smoke" },
-    ];
     const signedIn = this.roster.mode === "account";
     const render = () => {
       const c = CLASSES[st.cls];
@@ -575,12 +575,6 @@ export class Flow {
             (id) =>
               `<button class="class-card" data-cls="${id}"><span class="cls ${id}">${CLASSES[id].name[0]}</span><b>${CLASSES[id].name}</b><small>${esc(CLASS_LORE[id].resource.name)}</small></button>`,
           ).join("")}
-          ${locked
-            .map(
-              (l) =>
-                `<button class="class-card locked" disabled><span class="cls">?</span><b>${l.name}</b><small>${l.text} · M5</small></button>`,
-            )
-            .join("")}
         </div>
         <div class="class-detail"></div>
         <h4>Trait <small>— one perk, one flaw, permanent</small></h4>
@@ -978,6 +972,128 @@ export class Flow {
     render();
   }
 
+  // ------------------------------------------------------------ skills
+
+  skills(profile: CharacterView, back: () => void, tab: "casual" | "ranked" = "casual"): void {
+    const signedIn = this.roster.mode === "account";
+    let current = tab;
+    const saved = { casual: [...profile.skills.casual], ranked: [...profile.skills.ranked] };
+    const work = { casual: [...saved.casual], ranked: [...saved.ranked] };
+    let hover: string | null = null;
+    const budget = () => (current === "casual" ? profile.skillPoints : RANKED_SKILL_BUDGET);
+    const tree = SKILL_TREES[profile.cls];
+    const render = (focus?: string) => {
+      const list = work[current];
+      const has = (id: string) => list.includes(id);
+      this.character({ ...this.loadoutOf(profile), skills: work.casual }, 0, "right");
+      const cols = tree
+        .map((br, b) => {
+          const nodes = br.nodes
+            .map((n) => {
+              const owned = has(n.id);
+              const prev = n.index === 0 || has(`${profile.cls}.${b}.${n.index - 1}`);
+              const lockedByLevel = n.level > profile.level && !(this.roster.mode === "guest");
+              const isSaved = current === "casual" && saved.casual.includes(n.id);
+              const can = !owned && prev && !lockedByLevel && list.length < budget();
+              const cls = owned ? "owned" : can ? "avail" : "locked";
+              return `<button class="node ${cls} ${n.keystone ? "key" : ""} ${isSaved ? "saved" : ""}" data-node="${n.id}" data-key="${n.id}">
+                <b>${esc(n.name)}</b><small>${n.keystone ? "Keystone · " : ""}${lockedByLevel ? `Lv ${n.level}` : esc(n.text)}</small></button>`;
+            })
+            .join("");
+          return `<div class="branch"><h4>${esc(br.name)}</h4>${nodes}</div>`;
+        })
+        .join("");
+      const node = hover ? SKILL_NODES[hover] : null;
+      const dirty = JSON.stringify(work[current]) !== JSON.stringify(saved[current]);
+      this.mount(
+        "skills panel-left",
+        `<section class="panel wide">
+          <header><h2>Skills — ${esc(profile.name)}</h2><p>${CLASSES[profile.cls].name} · Lv ${profile.level}${signedIn ? "" : " · offline sandbox: 20 points"}</p></header>
+          <div class="tabs">
+            <button class="tab ${current === "casual" ? "selected" : ""}" data-key="tab-casual" data-tab="casual">Casual · ${work.casual.length}/${profile.skillPoints}</button>
+            ${signedIn ? `<button class="tab ${current === "ranked" ? "selected" : ""}" data-key="tab-ranked" data-tab="ranked">Ranked · ${work.ranked.length}/${RANKED_SKILL_BUDGET}</button>` : ""}
+          </div>
+          <p class="small">${
+            current === "casual"
+              ? "One point per level. Spent points are permanent until you respec."
+              : "Ranked gives everyone the same 20 points, spent on nodes you've unlocked by level. Re-allocate freely."
+          }</p>
+          <div class="tree">${cols}</div>
+          <div class="detail">${node ? `<div class="itemcard"><h3>${esc(node.name)}</h3><div class="tags"><span>${esc(tree[node.branch]?.name ?? "")}</span>${node.keystone ? "<span class=good>Keystone</span>" : ""}<span>Unlocks at Lv ${node.level}</span></div><p class="flavor">${esc(node.text)}</p></div>` : ""}</div>
+          <div class="actions">
+            <button id="sk-back">Back</button>
+            ${current === "casual" ? `<button id="sk-respec" class="danger">${signedIn ? `Respec (${profile.respecCost} gold)` : "Reset"}</button>` : `<button id="sk-clear">Clear</button>`}
+            <button id="sk-save" class="primary" ${dirty ? "" : "disabled"}>Save</button>
+          </div>
+        </section>`,
+        { onBack: back },
+      );
+      this.on(".tab", "click", (_e, el) => {
+        current = el.dataset.tab as typeof current;
+        render(`tab-${current}`);
+      });
+      this.on(".node", "mouseenter", (_e, el) => {
+        hover = el.dataset.node ?? null;
+        const d = this.root.querySelector<HTMLElement>(".detail");
+        const n = hover ? SKILL_NODES[hover] : null;
+        if (d && n)
+          d.innerHTML = `<div class="itemcard"><h3>${esc(n.name)}</h3><p class="flavor">${esc(n.text)}</p><p class="note">Unlocks at Lv ${n.level}${n.keystone ? " · Keystone" : ""}</p></div>`;
+      });
+      this.on(".node", "click", (_e, el) => {
+        const id = el.dataset.node as string;
+        const n = SKILL_NODES[id];
+        if (!n) return;
+        const l = work[current];
+        if (l.includes(id)) {
+          // Remove this node and the rest of its chain — but casual can't drop already-saved nodes.
+          const drop = l.filter((x) => {
+            const m = SKILL_NODES[x];
+            return m && m.branch === n.branch && m.index >= n.index;
+          });
+          if (current === "casual" && drop.some((x) => saved.casual.includes(x))) {
+            this.toast("Saved skills can only be removed with a respec.", "bad");
+            return;
+          }
+          work[current] = l.filter((x) => !drop.includes(x));
+        } else if (el.classList.contains("avail")) {
+          work[current] = [...l, id];
+        }
+        render(id);
+      });
+      this.on("#sk-back", "click", back);
+      this.on("#sk-clear", "click", () => {
+        work.ranked = [];
+        render("tab-ranked");
+      });
+      this.on("#sk-respec", "click", async (_e, el) => {
+        if (!el.dataset.armed) {
+          el.dataset.armed = "1";
+          el.textContent = signedIn ? `Pay ${profile.respecCost} gold to reset?` : "Reset all?";
+          return;
+        }
+        try {
+          const fresh = await this.roster.respec(profile.id);
+          this.skills(fresh, back, "casual");
+        } catch (e) {
+          this.toast((e as Error).message, "bad");
+        }
+      });
+      this.on("#sk-save", "click", async () => {
+        try {
+          const fresh = await this.roster.saveSkills(profile.id, { [current]: work[current] });
+          this.toast("Skills saved");
+          this.skills(fresh, back, current);
+        } catch (e) {
+          this.toast((e as Error).message, "bad");
+        }
+      });
+      const t = focus ? this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focus)}"]`) : null;
+      if (t) t.focus();
+      else this.nav?.focusFirst(".node.avail, .node.owned");
+    };
+    render();
+  }
+
   // ------------------------------------------------------------ blacksmith
 
   async blacksmith(back: () => void): Promise<void> {
@@ -1073,6 +1189,7 @@ export class Flow {
       ai: "sparring",
       room: randomRoom(),
       startWave: 1,
+      ranked: false,
       ...state,
     };
     const signedIn = this.roster.mode === "account";
@@ -1101,7 +1218,7 @@ export class Flow {
       this.mount(
         "wizard",
         `<section class="panel wizard-panel">
-          <header>${stepper}<h2>Choose a Game Mode</h2><p>Fighting as <b>${esc(profile.name)}</b> · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · <a href="#" id="wz-gear">change gear</a></p></header>
+          <header>${stepper}<h2>Choose a Game Mode</h2><p>Fighting as <b>${esc(profile.name)}</b> · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · <a href="#" id="wz-gear">change gear</a> · <a href="#" id="wz-skills">skills</a></p></header>
           <div class="modes">${MODES.map(
             (
               m,
@@ -1131,7 +1248,7 @@ export class Flow {
       };
       const choose = (id: ModeId) => {
         if (id === "horde") this.deps.session.preloadHorde();
-        const skipSetup = id === "quick" || (id === "horde" && !this.deps.account.config.devLogin);
+        const skipSetup = (id === "quick" && !signedIn) || (id === "horde" && !this.deps.account.config.devLogin);
         go(skipSetup ? 3 : 2, { mode: id });
       };
       this.on(".mode", "focus", (_e, el) => show(el.dataset.mode as ModeId));
@@ -1139,6 +1256,13 @@ export class Flow {
       this.on(".mode", "click", (_e, el) => choose(el.dataset.mode as ModeId));
       this.on("#wz-next", "click", () => choose(focused));
       this.on("#wz-back", "click", back);
+      this.on("#wz-skills", "click", (e) => {
+        e.preventDefault();
+        this.skills(profile, () => {
+          const fresh = this.roster.list().find((c) => c.id === profile.id) ?? profile;
+          this.wizard(fresh, 1, st);
+        });
+      });
       this.on("#wz-gear", "click", (e) => {
         e.preventDefault();
         this.gear(profile, () => {
@@ -1169,6 +1293,12 @@ export class Flow {
               `<button class="diff ${l.id === st.ai ? "selected" : ""}" data-ai="${l.id}"><b>${l.name}</b><small>${l.text}</small></button>`,
           ).join("")}</div>`;
         }
+      } else if (st.mode === "quick") {
+        const r = this.deps.account.me?.rating;
+        body = `<h4>Queue</h4><div class="diff-row">
+          <button class="diff q ${!st.ranked ? "selected" : ""}" data-q="casual"><b>Casual</b><small>Gear counts fully. Matched by Gear Score (${profile.gearScore ?? "?"}) and region.</small></button>
+          <button class="diff q ${st.ranked ? "selected" : ""}" data-q="ranked"><b>Ranked</b><small>Steel-normalized gear, your 20-point ranked skills. Rating ${r?.rating ?? 1500} (Glicko-2).</small></button>
+        </div>`;
       } else if (st.mode === "horde") {
         body = `<h4>Start at wave <small>(dev only — the server ignores this outside dev)</small></h4>
           <div class="room-row"><input id="wz-wave" type="text" inputmode="numeric" maxlength="3" value="${st.startWave}" /></div>
@@ -1208,6 +1338,10 @@ export class Flow {
         st.ai = el.dataset.ai as AiMode;
         sync();
       });
+      this.on(".diff.q", "click", (_e, el) => {
+        st.ranked = el.dataset.q === "ranked";
+        for (const x of this.root.querySelectorAll<HTMLElement>(".diff.q")) x.classList.toggle("selected", x === el);
+      });
       const waveInput = this.root.querySelector<HTMLInputElement>("#wz-wave");
       waveInput?.addEventListener("input", () => {
         st.startWave = Math.max(1, Math.min(200, Number(waveInput.value.replace(/\D/g, "")) || 1));
@@ -1246,7 +1380,9 @@ export class Flow {
             ? `Room code <code>${esc(st.room)}</code> — waiting for whoever else types it`
             : st.mode === "horde"
               ? `The horde${st.startWave > 1 ? ` (starting at wave ${st.startWave})` : ""} — solo, until you drop`
-              : "Matchmaker: first available opponent";
+              : st.ranked
+                ? `Ranked queue · rating ${this.deps.account.me?.rating?.rating ?? 1500} — gear normalized to Steel, ranked skills`
+                : `Casual queue · Gear Score ${profile.gearScore ?? "?"}`;
     const stakes =
       st.mode === "horde"
         ? signedIn
@@ -1286,7 +1422,7 @@ export class Flow {
               ? { mode: "room", room: st.room }
               : st.mode === "horde"
                 ? { mode: "horde", startWave: st.startWave }
-                : { mode: "quick" };
+                : { mode: "quick", ranked: st.ranked };
       this.hide();
       this.deps.play(profile, setup);
     });
@@ -1301,6 +1437,7 @@ interface WizardState {
   ai: AiMode;
   room: string;
   startWave: number;
+  ranked: boolean;
 }
 
 function randomRoom(): string {

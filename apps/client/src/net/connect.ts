@@ -11,6 +11,8 @@ export interface OnlineChoice {
   /** Signed-in players: the server loads this character's gear from D1. */
   characterId?: string;
   mode?: "duel" | "horde";
+  /** Quick Match: ranked queue (rating) instead of casual (Gear Score). */
+  ranked?: boolean;
   startWave?: number;
 }
 
@@ -36,17 +38,33 @@ function guestId(): string {
   return id;
 }
 
-function quickMatch(host: string, guest: string, onStatus: (t: string) => void): Promise<string> {
+function quickMatch(
+  host: string,
+  guest: string,
+  onStatus: (t: string) => void,
+  ranked: boolean,
+  characterId?: string,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const ws = new PartySocket({ host, party: "matchmaker", room: "global", id: guest });
     const timeout = window.setTimeout(() => {
       ws.close();
       reject(new Error("no opponent found within 2 minutes"));
     }, 120_000);
-    ws.addEventListener("open", () => ws.send(encode({ t: "queue" })));
+    ws.addEventListener("open", () => ws.send(encode({ t: "queue", mode: ranked ? "ranked" : "casual", characterId })));
     ws.addEventListener("message", (e: MessageEvent) => {
       const m = JSON.parse(String(e.data)) as MatchmakerServerMessage;
-      if (m.t === "queued") onStatus("Searching for a worthy opponent…");
+      if (m.t === "queued")
+        onStatus(
+          ranked
+            ? `Ranked queue · rating ${m.value ?? "?"} (±${m.window ?? 100})`
+            : `Casual queue · Gear Score ${m.value ?? "?"} (±${m.window ?? 0.5})`,
+        );
+      if (m.t === "error") {
+        window.clearTimeout(timeout);
+        ws.close();
+        reject(new Error(m.message));
+      }
       if (m.t === "matched") {
         window.clearTimeout(timeout);
         ws.close();
@@ -69,7 +87,7 @@ export async function connectOnline(choice: OnlineChoice, opts: ConnectOptions):
   const horde = choice.mode === "horde";
   const room = horde
     ? `h-${crypto.randomUUID().slice(0, 18)}`
-    : (choice.room ?? (await quickMatch(host, guest, opts.onStatus)));
+    : (choice.room ?? (await quickMatch(host, guest, opts.onStatus, !!choice.ranked, choice.characterId)));
   const game = new NetGame({
     host,
     room,

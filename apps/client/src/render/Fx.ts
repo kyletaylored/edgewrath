@@ -125,6 +125,23 @@ export class Fx {
         else this.burst(pos, e.crit ? this.critMat : this.sparkMat, e.crit ? 16 : 8, e.crit ? 0.45 : 0.3);
         break;
       }
+      case "smoke":
+      case "shockwave": {
+        const ring = MeshBuilder.CreateTorus(
+          e.type,
+          { diameter: 1, thickness: e.type === "smoke" ? 0.6 : 0.1, tessellation: 18 },
+          this.scene,
+        );
+        ring.material = e.type === "smoke" ? this.blockMat : this.critMat;
+        ring.position.set(e.x, e.type === "smoke" ? 0.6 : 0.2, e.z);
+        this.transients.push({
+          mesh: ring,
+          life: e.type === "smoke" ? 1.2 : 0.4,
+          max: 1,
+          grow: e.type === "smoke" ? 2.5 : 9,
+        });
+        break;
+      }
       case "parry": {
         const ring = MeshBuilder.CreateTorus(
           "parryRing",

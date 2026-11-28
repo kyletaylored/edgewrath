@@ -24,9 +24,7 @@ const ENEMY_LOOK: Record<EnemyId, { url: string; scale: number; tint?: Color3 }>
 /** Which GLB a fighter should use (null = procedural rig). */
 export function modelFor(loadout: FighterLoadout): string | null {
   if (loadout.enemy) return ENEMY_LOOK[loadout.enemy].url;
-  if (loadout.cls === "barbarian") return MODELS.barbarian;
-  if (loadout.cls === "sorcerer") return MODELS.sorcerer;
-  return null;
+  return MODELS[loadout.cls] ?? null;
 }
 
 export function preferredKind(assets: AssetCache, loadout: FighterLoadout): "kaykit" | "procedural" {

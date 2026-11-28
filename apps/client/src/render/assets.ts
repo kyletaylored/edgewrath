@@ -11,6 +11,9 @@ export const CDN = "/cdn/models/kaykit";
 export const MODELS = {
   barbarian: `${CDN}/adventurers/Barbarian.glb`,
   sorcerer: `${CDN}/adventurers/Mage.glb`,
+  paladin: `${CDN}/adventurers/Knight.glb`,
+  rogue: `${CDN}/adventurers/Rogue.glb`,
+  bard: `${CDN}/adventurers/Rogue_Hooded.glb`,
   skeletonMinion: `${CDN}/skeletons/Skeleton_Minion.glb`,
   skeletonWarrior: `${CDN}/skeletons/Skeleton_Warrior.glb`,
   skeletonRogue: `${CDN}/skeletons/Skeleton_Rogue.glb`,
@@ -24,6 +27,7 @@ export const ITEM_MODELS = {
   greataxe: `${CDN}/adventurers/items/axe_2handed.gltf`,
   shield: `${CDN}/adventurers/items/shield_round_barbarian.gltf`,
   staff: `${CDN}/adventurers/items/staff.gltf`,
+  dagger: `${CDN}/adventurers/items/dagger.gltf`,
   skeletonBlade: `${CDN}/skeletons/items/Skeleton_Blade.gltf`,
   skeletonAxe: `${CDN}/skeletons/items/Skeleton_Axe.gltf`,
   skeletonCrossbow: `${CDN}/skeletons/items/Skeleton_Crossbow.gltf`,
@@ -87,9 +91,8 @@ export class AssetCache {
   }
 
   preloadPlayers(): void {
-    this.load(MODELS.barbarian);
-    this.load(MODELS.sorcerer);
-    for (const k of ["sword", "axe", "greataxe", "shield", "staff"] as const) this.load(ITEM_MODELS[k]);
+    for (const k of ["barbarian", "sorcerer", "paladin", "rogue", "bard"] as const) this.load(MODELS[k]);
+    for (const k of ["sword", "axe", "greataxe", "shield", "staff", "dagger"] as const) this.load(ITEM_MODELS[k]);
   }
 }
 

@@ -11,6 +11,8 @@ export interface RenderFrame {
   match: MatchState;
   /** Horde runs only. */
   horde?: HordeState;
+  /** Sim tick of the local fighter's state (drives the Bard's beat indicator). */
+  tick?: number;
 }
 
 /** A playable match: offline vs AI, or networked. */

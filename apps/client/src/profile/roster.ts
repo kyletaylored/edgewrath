@@ -46,6 +46,11 @@ export interface CharacterView {
   wins: number;
   losses: number;
   gear: GearState;
+  skills: { casual: string[]; ranked: string[] };
+  /** Casual points available (level, cap 20; offline guests get a 20-point sandbox). */
+  skillPoints: number;
+  respecCost: number;
+  gearScore?: number;
 }
 
 export interface NewCharacterInput {
@@ -65,6 +70,8 @@ export interface Roster {
   saveGear(id: string, gear: GearState): Promise<CharacterView>;
   remove(id: string): Promise<void>;
   touch(id: string): void;
+  saveSkills(id: string, skills: { casual?: string[]; ranked?: string[] }): Promise<CharacterView>;
+  respec(id: string): Promise<CharacterView>;
   /** Local, cosmetic win/loss record (guest only; the server records account matches). */
   record(id: string, won: boolean): void;
 }
@@ -73,7 +80,7 @@ export const MAX_SLOTS = MAX_CHARACTERS;
 
 /** Resolve a gear state against an inventory into the sim's loadout (mirrors the server's resolver). */
 export function resolveGear(
-  c: Pick<CharacterView, "cls" | "trait" | "tint">,
+  c: Pick<CharacterView, "cls" | "trait" | "tint"> & { skills?: CharacterView["skills"] },
   gear: GearState,
   inv: InvEntry[],
 ): FighterLoadout {
@@ -98,6 +105,7 @@ export function resolveGear(
     tiers,
     trait: c.trait,
     tint: c.tint,
+    skills: c.skills?.casual ?? [],
   };
 }
 
@@ -113,6 +121,7 @@ interface LocalProfile {
   tint?: number;
   armor: ArmorChoice;
   sets: (ItemId | null)[][];
+  skills?: string[];
   createdAt: number;
   lastPlayed: number;
   wins: number;
@@ -158,6 +167,9 @@ export class GuestRoster implements Roster {
       xpToNext: xpToNext(1),
       wins: p.wins,
       losses: p.losses,
+      skills: { casual: p.skills ?? [], ranked: [] },
+      skillPoints: 20,
+      respecCost: 0,
       gear: {
         armor: p.armor === "none" ? null : `armor:${p.armor}`,
         sets: Array.from({ length: 4 }, (_, i) => {
@@ -220,6 +232,19 @@ export class GuestRoster implements Roster {
     this.write(this.read().filter((p) => p.id !== id));
   }
 
+  async saveSkills(id: string, skills: { casual?: string[] }): Promise<CharacterView> {
+    const list = this.read();
+    const p = list.find((x) => x.id === id);
+    if (!p) throw new Error("Character not found.");
+    if (skills.casual) p.skills = skills.casual;
+    this.write(list);
+    return this.view(p);
+  }
+
+  async respec(id: string): Promise<CharacterView> {
+    return this.saveSkills(id, { casual: [] });
+  }
+
   touch(id: string): void {
     const list = this.read();
     const p = list.find((x) => x.id === id);
@@ -255,6 +280,10 @@ function fromServer(c: ServerCharacter): CharacterView {
     wins: c.wins,
     losses: c.losses,
     gear: { armor: c.loadout.armor, sets: c.loadout.sets },
+    skills: c.skills ?? { casual: [], ranked: [] },
+    skillPoints: c.skillPoints ?? Math.min(20, c.level),
+    respecCost: c.respecCost ?? 50 * c.level,
+    gearScore: c.gearScore,
   };
 }
 
@@ -309,6 +338,20 @@ export class AccountRoster implements Roster {
 
   async remove(id: string): Promise<void> {
     this.account.me = await api.deleteCharacter(id);
+  }
+
+  async saveSkills(id: string, skills: { casual?: string[]; ranked?: string[] }): Promise<CharacterView> {
+    const r = await api.saveSkills(id, skills);
+    await this.account.refresh();
+    return fromServer(r.character);
+  }
+
+  async respec(id: string): Promise<CharacterView> {
+    const r = await api.respec(id);
+    this.account.me = r.me;
+    const c = r.me.characters.find((x) => x.id === id);
+    if (!c) throw new Error("Character not found.");
+    return fromServer(c);
   }
 
   touch(id: string): void {

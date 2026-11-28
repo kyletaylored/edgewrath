@@ -624,3 +624,15 @@ kbd {
 .quip-pop.heal {
   color: #8fdc6a;
 }
+.pips .beat {
+  display: inline-block;
+  width: 18px;
+  text-align: center;
+  opacity: 0.35;
+  transition: transform 60ms;
+}
+.pips .beat.on {
+  opacity: 1;
+  color: var(--gold);
+  transform: scale(1.5);
+}

@@ -182,7 +182,15 @@ export class NetGame implements GameMode {
         );
         break;
       case "rewards":
-        this.rewardsResolve({ guest: m.guest, gold: m.gold, xp: m.xp, level: m.level, wave: m.wave, drops: m.drops });
+        this.rewardsResolve({
+          guest: m.guest,
+          gold: m.gold,
+          xp: m.xp,
+          level: m.level,
+          wave: m.wave,
+          drops: m.drops,
+          rating: m.rating,
+        });
         break;
       case "end":
         window.setTimeout(() => this.rewardsResolve(null), 6000);
@@ -342,7 +350,7 @@ export class NetGame implements GameMode {
       match.phase = "matchEnd";
       match.matchWinner = this.forcedEnd.winner;
     }
-    return { localId: this.localId, fighters, poses, projectiles, match, horde: latest.state.horde };
+    return { localId: this.localId, fighters, poses, projectiles, match, horde: latest.state.horde, tick: pred.tick };
   }
 
   /**
@@ -410,6 +418,7 @@ export interface RewardMsg {
   gold: number;
   xp: number;
   level: number;
+  rating?: number;
   wave?: number;
   drops?: Record<string, number>;
 }
