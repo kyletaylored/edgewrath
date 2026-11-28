@@ -1,0 +1,168 @@
+import type { ArmorChoice, ClassId, HandSet, ItemId, Metamagic } from "@edgewrath/content";
+
+export type Hand = 0 | 1; // 0 = left, 1 = right
+
+export interface FighterLoadout {
+  cls: ClassId;
+  armor: ArmorChoice;
+  /** Quick-swap sets 1-4, each [left, right]. */
+  sets: HandSet[];
+  /** Crit chance override (e.g. the Lucky trait). */
+  critChance?: number;
+}
+
+export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan";
+
+export interface ActionState {
+  hand: Hand;
+  item: ItemId;
+  heavy: boolean;
+  kind: ActionKind;
+  /** Seconds since the action started. */
+  t: number;
+  windup: number;
+  /** Active duration. For beams this grows while the button is held. */
+  active: number;
+  recovery: number;
+  /** Bitmask of fighter ids already hit by this swing. */
+  hitMask: number;
+  meta: Metamagic;
+  dmgMul: number;
+  /** Fan: shots fired so far. Beam: pulses applied so far. */
+  count: number;
+  /** Fan: shots this action will fire. */
+  shots: number;
+  /** Beam: true while the button is still held. */
+  channeling: boolean;
+}
+
+export interface DodgeState {
+  t: number;
+  duration: number;
+  dx: number;
+  dz: number;
+  speed: number;
+  checked: boolean;
+}
+
+export interface FighterStats {
+  damageDealt: number;
+  hitsLanded: number;
+  parries: number;
+  crits: number;
+}
+
+export interface Fighter {
+  id: number;
+  loadout: FighterLoadout;
+  setIndex: number;
+  x: number;
+  z: number;
+  /** Facing angle in radians; direction = (sin, cos). 0 faces +z. */
+  face: number;
+  /** Last frame's velocity (m/s), for animation. */
+  vx: number;
+  vz: number;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  staminaDelay: number;
+  poise: number;
+  maxPoise: number;
+  poiseTimer: number;
+  action: ActionState | null;
+  /** Buffered attack to start once the current action ends. */
+  buffered: { hand: Hand; heavy: boolean; ttl: number } | null;
+  stagger: number;
+  dodge: DodgeState | null;
+  /** Seconds since block started, or -1 when not blocking. */
+  block: number;
+  /** Per-hand hold timers: -1 idle, >= 0 seconds held, -2 hold already consumed. */
+  hold: [number, number];
+  lockTarget: number;
+  prevButtons: number;
+  prevSwap: number;
+  ammo: { mag: number; reserve: number; reload: number };
+  rage: number;
+  rageActive: number;
+  combatTimer: number;
+  sp: number;
+  spTimer: number;
+  metamagic: Metamagic;
+  stats: FighterStats;
+}
+
+export interface Projectile {
+  id: number;
+  owner: number;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  traveled: number;
+  range: number;
+  radius: number;
+  damage: number;
+  poise: number;
+  dmgMul: number;
+}
+
+export type MatchPhase = "countdown" | "fighting" | "roundEnd" | "matchEnd";
+
+export interface MatchState {
+  phase: MatchPhase;
+  /** Seconds remaining in the current phase. */
+  timer: number;
+  round: number;
+  wins: number[];
+  /** -1 none yet, 2 = draw. */
+  roundWinner: number;
+  matchWinner: number;
+  /** Per-round flawless flags per fighter, for rewards. */
+  flawless: number[];
+}
+
+export interface SimConfig {
+  /** When false the match never ends (training). */
+  matchRules: boolean;
+}
+
+export type SimEvent =
+  | {
+      type: "hit";
+      attacker: number;
+      target: number;
+      damage: number;
+      roll: number;
+      crit: boolean;
+      fumble: boolean;
+      blocked: boolean;
+      x: number;
+      z: number;
+    }
+  | { type: "parry"; attacker: number; target: number; x: number; z: number }
+  | { type: "evade"; target: number }
+  | { type: "stagger"; target: number }
+  | { type: "guardBreak"; target: number }
+  | { type: "fire"; fighter: number; item: ItemId; x: number; z: number; tx: number; tz: number; hit: boolean }
+  | { type: "swing"; fighter: number; hand: Hand; heavy: boolean; item: ItemId }
+  | { type: "dodge"; fighter: number }
+  | { type: "rage"; fighter: number }
+  | { type: "metamagic"; fighter: number; meta: Metamagic }
+  | { type: "reload"; fighter: number }
+  | { type: "ko"; fighter: number }
+  | { type: "roundStart"; round: number }
+  | { type: "roundEnd"; winner: number }
+  | { type: "matchEnd"; winner: number };
+
+export interface SimState {
+  tick: number;
+  rng: number;
+  nextId: number;
+  fighters: Fighter[];
+  projectiles: Projectile[];
+  match: MatchState;
+  config: SimConfig;
+  /** Events produced by the most recent step only. */
+  events: SimEvent[];
+}

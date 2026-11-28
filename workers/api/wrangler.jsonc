@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "edgewrath-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  // M3 adds: d1_databases (edgewrath-db / edgewrath-db-dev), Discord OAuth secrets.
+  "env": {
+    "dev": { "name": "edgewrath-api-dev" },
+    "production": { "name": "edgewrath-api" }
+  }
+}

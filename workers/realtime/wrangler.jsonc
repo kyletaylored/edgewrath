@@ -1,0 +1,44 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "edgewrath-realtime",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  // The client build is served from the same Worker (Workers Static Assets).
+  "assets": {
+    "directory": "../../apps/client/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/parties/*", "/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "MatchRoom", "class_name": "MatchRoom" },
+      { "name": "Matchmaker", "class_name": "Matchmaker" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom", "Matchmaker"] }],
+  "vars": { "ENVIRONMENT": "local" },
+  "env": {
+    "dev": {
+      "name": "edgewrath-realtime-dev",
+      "vars": { "ENVIRONMENT": "dev" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "MatchRoom", "class_name": "MatchRoom" },
+          { "name": "Matchmaker", "class_name": "Matchmaker" }
+        ]
+      }
+    },
+    "production": {
+      "name": "edgewrath-realtime",
+      "vars": { "ENVIRONMENT": "production" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "MatchRoom", "class_name": "MatchRoom" },
+          { "name": "Matchmaker", "class_name": "Matchmaker" }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,475 @@
+import { Color3, type Engine, Matrix, Vector3 } from "@babylonjs/core";
+import { CLASSES, ROUND_WIN_LINES, TICK_DT } from "@edgewrath/content";
+import {
+  type ActionState,
+  createFighter,
+  type Fighter,
+  type FighterLoadout,
+  handItem,
+  makeInput,
+  type SimEvent,
+} from "@edgewrath/sim";
+import type { InputManager } from "../input/InputManager.js";
+import { CameraRig, type Pose } from "../render/CameraRig.js";
+import { FighterView } from "../render/FighterView.js";
+import { Fx } from "../render/Fx.js";
+import { World } from "../render/World.js";
+import type { Hud } from "../ui/Hud.js";
+import type { Popups } from "../ui/Popups.js";
+import type { GameMode, RenderFrame } from "./types.js";
+
+const TINTS = [new Color3(0.2, 0.45, 0.9), new Color3(0.9, 0.3, 0.2)];
+const MAX_CATCHUP_TICKS = 8;
+
+export interface SessionCallbacks {
+  onMatchEnd(winner: number, localId: number): void;
+  onPause(): void;
+}
+
+interface CharacterPreview {
+  fighter: Fighter;
+  view: FighterView;
+  key: string;
+  turn: number;
+  showcase: number;
+  showcaseHeavy: boolean;
+  side: "left" | "right" | "center";
+}
+
+/**
+ * Owns the scene and runs the fixed-timestep loop for whichever GameMode is active.
+ * With no match running it draws a menu backdrop: a slow orbit, a character turntable,
+ * or an AI-vs-AI attract-mode demo.
+ */
+export class Session {
+  readonly world: World;
+  readonly rig: CameraRig;
+  private fx: Fx;
+  private views: FighterView[] = [];
+  private game: GameMode | null = null;
+  private demo: { make: () => GameMode } | null = null;
+  private preview: CharacterPreview | null = null;
+  private acc = 0;
+  private seq = 0;
+  private lastFrame: RenderFrame | null = null;
+  private paused = false;
+  private matchEndFired = false;
+  private lastPhase = "";
+  private hudShown = false;
+  private cinematicYaw = 0;
+  /** Fraction of the half-screen to push backdrop subjects right (menus cover the left). */
+  backdropShift = 0;
+  private dragX: number | null = null;
+  frameTimes: number[] = [];
+  tickCount = 0;
+
+  constructor(
+    private engine: Engine,
+    private input: InputManager,
+    private hud: Hud,
+    private popups: Popups,
+    private callbacks: SessionCallbacks,
+  ) {
+    this.world = new World(engine);
+    this.rig = new CameraRig(this.world.scene);
+    this.fx = new Fx(this.world.scene);
+    this.rig.update(0, { x: 0, z: -5, face: 0 }, null, 0, 0);
+    engine.runRenderLoop(() => this.loop());
+    window.addEventListener("resize", () => engine.resize());
+    // Drag to spin the character turntable.
+    const canvas = engine.getRenderingCanvas();
+    canvas?.addEventListener("pointerdown", (e) => {
+      if (this.preview) this.dragX = e.clientX;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (this.preview && this.dragX !== null) {
+        this.preview.turn += (e.clientX - this.dragX) * 0.012;
+        this.dragX = e.clientX;
+      }
+    });
+    window.addEventListener("pointerup", () => {
+      this.dragX = null;
+    });
+  }
+
+  get active(): GameMode | null {
+    return this.demo ? null : this.game;
+  }
+
+  get frameData(): RenderFrame | null {
+    return this.demo ? null : this.lastFrame;
+  }
+
+  get isDemo(): boolean {
+    return this.demo !== null;
+  }
+
+  start(game: GameMode): void {
+    this.stop();
+    this.begin(game);
+    this.input.enabled = true;
+    const me = game.frame(0)?.poses[game.localId];
+    if (me) this.rig.snapBehind(me.face);
+  }
+
+  private begin(game: GameMode): void {
+    this.game = game;
+    this.acc = 0;
+    this.matchEndFired = false;
+    this.paused = false;
+    this.lastPhase = "";
+    this.hudShown = false;
+    const f = game.frame(0);
+    if (f) this.ensureViews(f);
+  }
+
+  stop(): void {
+    this.demo = null;
+    this.game?.dispose();
+    this.game = null;
+    for (const v of this.views) v.dispose();
+    this.views = [];
+    this.clearPreview();
+    this.fx.dispose();
+    this.popups.clear();
+    this.hud.setVisible(false);
+    this.hudShown = false;
+    this.hud.setReticle(null);
+    this.lastFrame = null;
+  }
+
+  // ------------------------------------------------------------ menu backdrops
+
+  /** Slow orbit around the empty arena. */
+  showOrbit(): void {
+    this.stop();
+  }
+
+  /** AI-vs-AI match running behind a menu; restarts itself when it ends. */
+  showDemo(make: () => GameMode): void {
+    this.stop();
+    this.demo = { make };
+    this.input.enabled = false;
+    this.begin(make());
+  }
+
+  /** Character turntable with an idle stance and the occasional showcase swing. */
+  showCharacter(loadout: FighterLoadout, setIndex = 0, side: "left" | "right" | "center" = "right"): void {
+    if (this.game || this.demo) this.stop();
+    this.input.enabled = false;
+    const key = `${loadout.cls}:${loadout.armor}`;
+    if (this.preview && this.preview.key !== key) this.clearPreview();
+    if (!this.preview) {
+      const fighter = createFighter(0, loadout);
+      fighter.hp = fighter.maxHp;
+      this.preview = {
+        fighter,
+        view: new FighterView(this.world.scene, this.world.shadows, fighter, TINTS[0] ?? new Color3(1, 1, 1)),
+        key,
+        turn: 0.35,
+        showcase: 1.2,
+        showcaseHeavy: false,
+        side,
+      };
+    }
+    const p = this.preview;
+    p.side = side;
+    p.fighter.loadout = { ...loadout, sets: loadout.sets.map((s) => [s[0], s[1]] as const) };
+    if (p.fighter.setIndex !== setIndex) {
+      p.fighter.setIndex = Math.max(0, Math.min(loadout.sets.length - 1, setIndex));
+      p.fighter.action = null;
+      p.showcase = 0.5;
+    }
+  }
+
+  private clearPreview(): void {
+    this.preview?.view.dispose();
+    this.preview = null;
+  }
+
+  private updatePreview(dt: number): void {
+    const p = this.preview;
+    if (!p) return;
+    const f = p.fighter;
+    // Showcase: periodically perform the right-hand (or left) tap/hold action so the gear reads in motion.
+    p.showcase -= dt;
+    if (!f.action && p.showcase <= 0) {
+      const hand = handItem(f, 1) ? 1 : handItem(f, 0) ? 0 : -1;
+      if (hand >= 0) {
+        const item = handItem(f, hand as 0 | 1);
+        if (item) {
+          p.showcaseHeavy = !p.showcaseHeavy;
+          const act = p.showcaseHeavy ? item.hold : item.tap;
+          const active = act.kind === "melee" ? act.active : act.kind === "beam" ? 0.8 : act.kind === "fan" ? 0.8 : 0.1;
+          f.action = {
+            hand: hand as 0 | 1,
+            item: item.id,
+            heavy: p.showcaseHeavy,
+            kind: act.kind,
+            t: 0,
+            windup: act.windup,
+            active,
+            recovery: act.recovery,
+            hitMask: 0,
+            meta: "none",
+            dmgMul: 1,
+            count: 0,
+            shots: 6,
+            channeling: true,
+          } satisfies ActionState;
+        }
+      }
+      p.showcase = 3.2;
+    }
+    if (f.action) {
+      f.action.t += dt;
+      if (f.action.t > f.action.windup + f.action.active + f.action.recovery) f.action = null;
+    }
+    if (this.dragX === null) p.turn *= Math.exp(-dt * 0.6);
+    const pose: Pose = { x: 0, z: 0, face: Math.PI + p.turn };
+    p.view.update(dt, f, pose);
+
+    // Frame the fighter on one side of the screen so the panel has room.
+    const cam = this.rig.camera;
+    // Shift the look-at point sideways so the fighter lands in the free half of the screen.
+    const dist = 4.8;
+    const halfWidth = Math.tan(cam.fov / 2) * dist * this.engine.getAspectRatio(cam);
+    const frac = p.side === "right" ? 0.42 : p.side === "left" ? -0.42 : 0;
+    cam.position.set(-halfWidth * frac + 0.3, 1.5, -dist);
+    cam.setTarget(new Vector3(-halfWidth * frac, 1.0, 0));
+  }
+
+  private cinematic(dt: number, frame: RenderFrame): void {
+    const a = frame.poses[0];
+    const b = frame.poses[1];
+    if (!a || !b) return;
+    this.cinematicYaw += dt * 0.12;
+    const mx = (a.x + b.x) / 2;
+    const mz = (a.z + b.z) / 2;
+    const spread = Math.hypot(a.x - b.x, a.z - b.z);
+    const dist = 7.5 + spread * 0.9;
+    const cam = this.rig.camera;
+    const target = new Vector3(
+      mx + Math.sin(this.cinematicYaw) * -dist,
+      2.4 + spread * 0.1,
+      mz + Math.cos(this.cinematicYaw) * -dist,
+    );
+    Vector3.LerpToRef(cam.position, target, Math.min(1, dt * 2), cam.position);
+    // Shift so the action sits in the part of the screen the menu leaves free.
+    const right = new Vector3(Math.cos(this.cinematicYaw), 0, -Math.sin(this.cinematicYaw));
+    const halfWidth = Math.tan(cam.fov / 2) * dist * this.engine.getAspectRatio(cam);
+    const shift = right.scale(-halfWidth * this.backdropShift);
+    cam.setTarget(new Vector3(mx + shift.x, 1.1, mz + shift.z));
+  }
+
+  // ------------------------------------------------------------ match loop
+
+  setPaused(p: boolean): void {
+    this.paused = p;
+    this.input.enabled = !p;
+    if (p && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  private ensureViews(frame: RenderFrame): void {
+    const needsRebuild =
+      this.views.length !== frame.fighters.length ||
+      this.views.some((v, i) => {
+        const f = frame.fighters[i];
+        return !f || v.fighter.loadout.cls !== f.loadout.cls || v.fighter.loadout.armor !== f.loadout.armor;
+      });
+    if (!needsRebuild) return;
+    for (const v of this.views) v.dispose();
+    this.views = frame.fighters.map(
+      (f, i) => new FighterView(this.world.scene, this.world.shadows, f, TINTS[i] ?? new Color3(1, 1, 1)),
+    );
+  }
+
+  private project(x: number, y: number, z: number): { x: number; y: number } | null {
+    const scene = this.world.scene;
+    const cam = this.rig.camera;
+    const w = this.engine.getRenderWidth();
+    const h = this.engine.getRenderHeight();
+    const p = Vector3.Project(
+      new Vector3(x, y, z),
+      Matrix.Identity(),
+      scene.getTransformMatrix(),
+      cam.viewport.toGlobal(w, h),
+    );
+    if (p.z < 0 || p.z > 1) return null;
+    const scale = this.engine.getHardwareScalingLevel();
+    return { x: p.x * scale, y: p.y * scale };
+  }
+
+  private loop(): void {
+    const dtMs = this.engine.getDeltaTime();
+    const dt = Math.min(0.1, dtMs / 1000);
+    this.frameTimes.push(dtMs);
+    if (this.frameTimes.length > 240) this.frameTimes.shift();
+
+    const snap = this.input.frame(dt);
+    const demo = this.demo !== null;
+    if (snap.pausePressed && this.game && !demo) this.callbacks.onPause();
+
+    const game = this.game;
+    if (game && !this.paused) {
+      this.acc += dt * (game.timeScale?.() ?? 1);
+      let ticks = 0;
+      while (this.acc >= TICK_DT && ticks < MAX_CATCHUP_TICKS) {
+        this.acc -= TICK_DT;
+        ticks++;
+        this.tickCount++;
+        const buttons = demo ? 0 : this.input.consumeTickButtons(snap.buttons);
+        const input = makeInput(++this.seq, {
+          moveX: demo ? 0 : snap.moveX,
+          moveY: demo ? 0 : snap.moveY,
+          cameraYaw: this.rig.yaw,
+          buttons,
+          swap: demo ? 0 : snap.swap,
+        });
+        game.tick(input);
+      }
+      if (ticks === MAX_CATCHUP_TICKS) this.acc = 0;
+    }
+
+    const frame = game ? game.frame(this.acc / TICK_DT) : null;
+    if (frame && !this.lastFrame && !demo) {
+      // First frame of a match (online matches start once the opponent arrives).
+      const me = frame.poses[frame.localId];
+      if (me) this.rig.snapBehind(me.face);
+    }
+    this.lastFrame = frame;
+    const wantHud = !!frame && !demo;
+    if (this.hudShown !== wantHud) {
+      this.hudShown = wantHud;
+      this.hud.setVisible(wantHud);
+    }
+    if (frame && game) {
+      this.ensureViews(frame);
+      for (const v of this.views) {
+        const f = frame.fighters[v.fighter.id];
+        const pose = frame.poses[v.fighter.id];
+        if (f && pose) v.update(dt, f, pose);
+      }
+      this.fx.syncProjectiles(frame.projectiles);
+      this.fx.syncBeams(frame.fighters, frame.poses);
+      for (const e of game.drainEvents()) this.onEvent(e, frame);
+
+      if (demo) {
+        this.cinematic(dt, frame);
+        if (frame.match.phase === "matchEnd" && this.demo) {
+          const make = this.demo.make;
+          for (const v of this.views) v.dispose();
+          this.views = [];
+          game.dispose();
+          this.fx.dispose();
+          this.begin(make());
+        }
+      } else {
+        const me = frame.fighters[frame.localId];
+        const myPose = frame.poses[frame.localId];
+        const foe = frame.fighters.find((f) => f.id !== frame.localId);
+        const foePose = foe ? frame.poses[foe.id] : undefined;
+        if (me && myPose) {
+          const locked = me.lockTarget >= 0 && foePose ? foePose : null;
+          this.rig.update(dt, myPose, locked, this.paused ? 0 : snap.lookX, this.paused ? 0 : snap.lookY);
+          this.hud.update(dt, me, foe, frame.match, game.showFoeResource);
+          this.hud.setReticle(locked ? this.project(locked.x, 1.3, locked.z) : null);
+        }
+        this.phaseAnnouncements(frame);
+      }
+    } else if (this.preview) {
+      this.updatePreview(dt);
+    } else {
+      // Idle orbit behind the menu.
+      this.rig.update(dt, { x: 0, z: 0, face: performance.now() / 9000 }, null, dt * 0.08, 0);
+    }
+    this.fx.update(dt);
+    this.world.update(dt);
+    this.world.scene.render();
+  }
+
+  private phaseAnnouncements(frame: RenderFrame): void {
+    const m = frame.match;
+    const key = `${m.phase}:${m.round}`;
+    if (key === this.lastPhase) return;
+    this.lastPhase = key;
+    const localId = frame.localId;
+    if (m.phase === "countdown")
+      this.hud.announce(m.round === 1 ? "Round 1. Try not to die." : `Round ${m.round}`, 2.2);
+    if (m.phase === "fighting") this.hud.announce("FIGHT!", 0.9);
+    if (m.phase === "roundEnd") {
+      const w = m.roundWinner;
+      const line = ROUND_WIN_LINES[m.round % ROUND_WIN_LINES.length] ?? "";
+      this.hud.announce(w === 2 ? "Draw. Everyone loses." : w === localId ? `Round won! ${line}` : "Round lost.", 2.5);
+    }
+    if (m.phase === "matchEnd" && !this.matchEndFired) {
+      this.matchEndFired = true;
+      const winner = m.matchWinner;
+      const cls = frame.fighters[winner]?.loadout.cls;
+      this.hud.announce(winner === localId ? "VICTORY" : `DEFEAT — the ${cls ? CLASSES[cls].name : "foe"} wins`, 3);
+      window.setTimeout(() => this.callbacks.onMatchEnd(winner, localId), 1500);
+    }
+  }
+
+  private poseOf(frame: RenderFrame, id: number): Pose | undefined {
+    return frame.poses[id];
+  }
+
+  private onEvent(e: SimEvent, frame: RenderFrame): void {
+    this.fx.onEvent(e);
+    if (this.demo) return; // keep menus clean: no popups from the attract-mode demo
+    switch (e.type) {
+      case "hit": {
+        const tp = this.poseOf(frame, e.target);
+        const pos = tp ? this.project(tp.x, 2.3, tp.z) : null;
+        if (pos) this.popups.roll(pos.x, pos.y, e.roll, e.damage, e.blocked);
+        if (e.fumble) this.views[e.attacker]?.playFumble();
+        this.views[e.target]?.flinch();
+        if (e.crit) this.rig.addShake(e.target === frame.localId ? 0.35 : 0.2);
+        else if (e.target === frame.localId) this.rig.addShake(0.08);
+        break;
+      }
+      case "parry": {
+        const p = this.poseOf(frame, e.target);
+        const pos = p ? this.project(p.x, 2.4, p.z) : null;
+        if (pos) this.popups.parry(pos.x, pos.y);
+        break;
+      }
+      case "guardBreak":
+      case "evade":
+      case "rage":
+      case "metamagic":
+      case "reload": {
+        const id = e.type === "guardBreak" || e.type === "evade" ? e.target : e.fighter;
+        const p = this.poseOf(frame, id);
+        const pos = p ? this.project(p.x, 2.5, p.z) : null;
+        const text =
+          e.type === "guardBreak"
+            ? "GUARD BROKEN"
+            : e.type === "evade"
+              ? "Dodged!"
+              : e.type === "rage"
+                ? "RAAAGH!"
+                : e.type === "reload"
+                  ? "Reloading…"
+                  : e.meta === "none"
+                    ? "Metamagic off"
+                    : `${e.meta.toUpperCase()} armed`;
+        if (pos && (e.type !== "metamagic" || id === frame.localId)) this.popups.text(pos.x, pos.y, text, e.type);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  fps(): number {
+    if (this.frameTimes.length < 10) return 0;
+    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    return 1000 / avg;
+  }
+}

@@ -1,0 +1,136 @@
+import { expect, type Page, test } from "@playwright/test";
+
+type Hooks = {
+  input: { setVirtual(v: Record<string, unknown>): void; clearVirtual(): void };
+  state(): {
+    tick: number;
+    match: { phase: string };
+    fighters: { hp: number; maxHp: number; lockTarget: number; stats: { hitsLanded: number }; setIndex: number }[];
+  } | null;
+  fps(): number;
+};
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  return errors;
+}
+
+async function waitForFight(page: Page) {
+  await page.waitForFunction(
+    () => (window as unknown as { __edgewrath?: Hooks }).__edgewrath?.state()?.match.phase === "fighting",
+    null,
+    {
+      timeout: 20_000,
+    },
+  );
+}
+
+const press = (page: Page, v: Record<string, unknown>, ms: number) =>
+  page.evaluate(
+    async ([v, ms]) => {
+      const h = (window as unknown as { __edgewrath: Hooks }).__edgewrath;
+      h.input.setVirtual(v as Record<string, unknown>);
+      await new Promise((r) => setTimeout(r, ms as number));
+      h.input.clearVirtual();
+      await new Promise((r) => setTimeout(r, 60));
+    },
+    [v, ms] as const,
+  );
+
+test("loads, fights the AI with injected input, and logs no console errors", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?autostart=offline&seed=7&ai=dummy&training");
+  await waitForFight(page);
+
+  // Lock on, walk in, swing.
+  await press(page, { lock: true }, 80);
+  const locked = await page.evaluate(
+    () => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state()?.fighters[0]?.lockTarget,
+  );
+  expect(locked).toBe(1);
+  // Spawns are ~9.6 m apart; locked-on strafe speed is 4 m/s.
+  await press(page, { moveY: 1 }, 2300);
+  for (let i = 0; i < 6; i++) {
+    await press(page, { right: true }, 60);
+    await page.waitForTimeout(700);
+  }
+  // Heavy (hold) attack too.
+  await press(page, { left: true }, 450);
+  await page.waitForTimeout(1200);
+
+  const s = await page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state());
+  expect(s).not.toBeNull();
+  expect(s?.fighters[0]?.stats.hitsLanded ?? 0).toBeGreaterThan(0);
+
+  // Item swap.
+  await press(page, { swap: 2 }, 80);
+  const set = await page.evaluate(
+    () => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state()?.fighters[0]?.setIndex,
+  );
+  expect(set).toBe(1);
+
+  await page.screenshot({ path: "test-results/smoke.png" });
+  expect(errors).toEqual([]);
+});
+
+test("gamepad input drives the fighter and switches button prompts", async ({ page }) => {
+  // Fake a standard-mapping Xbox pad holding the left stick forward.
+  await page.addInitScript(() => {
+    const state = { forward: false };
+    (window as unknown as { __pad: typeof state }).__pad = state;
+    const mk = () => ({
+      id: "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
+      index: 0,
+      connected: true,
+      mapping: "standard",
+      timestamp: performance.now(),
+      axes: [0, state.forward ? -1 : 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    });
+    Object.defineProperty(navigator, "getGamepads", { value: () => [mk()] });
+  });
+  const errors = watchErrors(page);
+  await page.goto("/?autostart=offline&seed=3&ai=dummy&training");
+  await waitForFight(page);
+  const z0 = await page.evaluate(
+    () =>
+      (window as unknown as { __edgewrath: { frame(): { poses: { z: number }[] } } }).__edgewrath.frame().poses[0]?.z ??
+      0,
+  );
+  await page.evaluate(() => {
+    (window as unknown as { __pad: { forward: boolean } }).__pad.forward = true;
+  });
+  await page.waitForTimeout(800);
+  const z1 = await page.evaluate(
+    () =>
+      (window as unknown as { __edgewrath: { frame(): { poses: { z: number }[] } } }).__edgewrath.frame().poses[0]?.z ??
+      0,
+  );
+  expect(Math.abs(z1 - z0)).toBeGreaterThan(1);
+  await expect(page.locator("body")).toHaveAttribute("data-device", "xbox");
+  await expect(page.locator(".hud-hands .hand kbd").first()).toHaveText("LT");
+
+  // Back to keyboard: prompts follow the last device used.
+  await page.evaluate(() => {
+    (window as unknown as { __pad: { forward: boolean } }).__pad.forward = false;
+  });
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(200);
+  await page.keyboard.up("KeyW");
+  await expect(page.locator("body")).toHaveAttribute("data-device", "kbm");
+  await expect(page.locator(".hud-hands .hand kbd").first()).toHaveText("LMB");
+  expect(errors).toEqual([]);
+});
+
+test("frame rate (informational)", async ({ page }) => {
+  await page.goto("/?autostart=offline&seed=11&ai=brawler");
+  await waitForFight(page);
+  await page.waitForTimeout(4000);
+  const fps = await page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.fps());
+  console.log(`measured fps: ${fps.toFixed(1)}`);
+  if (process.env.PERF) expect(fps).toBeGreaterThan(55);
+});

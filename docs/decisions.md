@@ -1,0 +1,142 @@
+# Decisions
+
+Where the PRD is silent, the simplest option consistent with its defaults was chosen and recorded here (PRD §6).
+Gameplay numbers live in `packages/content` and are expected to change during tuning.
+
+## M2 go/no-go: Durable Objects — **GO** (2026-11-28)
+
+Measured on the deployed `edgewrath-realtime-dev` Worker (`*.workers.dev`), two headless Chrome clients on one
+Windows desktop, one `MatchRoom` per run, 300-tick window (10 s), via `GET /parties/match-room/<room>` and the
+in-game debug overlay.
+
+| Run                                               | RTT        | Server tick mean | Tick p95 | p95 \|interval − 33.3 ms\| | Snapshots/s | Reconciliation corrections | Starved ticks |
+| ------------------------------------------------- | ---------- | ---------------- | -------- | -------------------------- | ----------- | -------------------------- | ------------- |
+| No added lag                                      | 14–16 ms   | 33.33 ms         | 34 ms    | **0.67 ms**                | 30          | 0                          | 21 / 389      |
+| 150 ms simulated RTT, 2% loss (before clock sync) | 184–186 ms | 33.33 ms         | 34 ms    | 0.67 ms                    | 30          | 0                          | 194 / 511     |
+| 150 ms simulated RTT, 2% loss (with clock sync)   | 173–176 ms | 33.33 ms         | 34 ms    | 0.67 ms                    | 27–29       | 0                          | 30 / 386      |
+
+- **Target was p95 tick interval within ±10 ms of nominal. Measured 0.67 ms.** The 30 Hz rate holds; no need for the
+  20 Hz fallback. **Decision: stay on Durable Objects; the Fly.io fallback is not needed.**
+- In the lagged runs both clients agreed on authoritative HP after 7–8 landed hits, with zero reconciliation corrections
+  over 5 cm.
+- For comparison, local `wrangler dev` on Windows shows p95 ≈ 46 ms. That is Windows' ~15.6 ms timer granularity, not
+  a property of Durable Objects. Don't use local numbers for this decision.
+- Caveats: one location and one short session each. Both clients were near the Durable Object. Re-measure with
+  players in two distant regions when the Matchmaker's `locationHint` placement gets exercised (M3/M5). "Playable"
+  above was verified by automated hits landing and state agreeing. A human playtest at 150 ms is still owed.
+
+## Toolchain
+
+- **D-001** Exact versions are pinned (`.npmrc save-exact`). TypeScript 7.0.2, Vite 8.4.0, Babylon.js 9.38.0,
+  Biome 2.6.9, Playwright 1.65.1, PartyServer 0.5.10, PartySocket 1.3.0, Wrangler 4.169.0, pnpm 12.23.0.
+  **Vitest is 4.1.12 (not 5.x)** because `@cloudflare/vitest-pool-workers@0.23` peers on Vitest 4.
+- **D-002** Node: PRD says 22 LTS. `engines` is `>=22`, CI uses 22, and local development has run on Node 26.13.
+- **D-003** pnpm build scripts are allow-listed for `esbuild` and `workerd` only (`pnpm-workspace.yaml`).
+- **D-004** The realtime logic that does not need Workers APIs (`ServerMatch`: input buffering, ticking, forfeits,
+  stats) is pure TS in `workers/realtime/src/server-match.ts`. It is unit-tested in plain Vitest and can be reused
+  unchanged by the Node/Fly.io fallback. `@cloudflare/vitest-pool-workers` is not wired up yet. Add it when D1 lands
+  (M3), where it pays off.
+
+## Simulation
+
+- **D-010** The sim runs at a fixed **30 Hz everywhere**, including offline. The client renders at display rate and
+  interpolates between sim states. Offline and online therefore feel identical, and prediction uses the server's
+  `dt`.
+- **D-011** Tap vs hold: pressing starts a timer. Releasing before **220 ms** fires the tap action; reaching 220 ms
+  fires the hold action while the button is still held. Attacks requested during another action are buffered for
+  350 ms.
+- **D-012** Hit detection: the arena is flat, so a vertical body capsule is a circle (r = 0.45 m) in 2D. Melee sweeps a
+  segment from the body out to `reach` across ±65° (heavy: ±39°) during the active frames, sampled 5× per tick.
+  Hitscan and beams are ray vs circle. Bolts are swept segment vs circle. There is no physics engine.
+- **D-013** Blocking works only against attacks from the front half-plane. If stamina can't pay the block cost, the
+  guard breaks: full damage plus a stagger. Blocked hits deal poise damage × (1 − block reduction).
+- **D-014** A parry negates any hit. Only melee parries stagger the attacker; parrying a bullet just looks cool.
+- **D-015** Stamina: you can act while stamina > 0, and it may hit 0. There is no regen while attacking, blocking or
+  dodging. Dodge can cancel an attack's recovery phase, not its wind-up or active frames.
+- **D-016** Movement is ×0.3 while attacking and ×0.5 while blocking. Turning slows during an attack (aim-steering
+  only).
+- **D-017** Dodging with no direction rolls or sidesteps backwards. The heavy shoulder-check charges forward, and its
+  15 poise hits on contact.
+- **D-018** Two-handed items answer both hand buttons. Empty hands do nothing (no unarmed attacks in M1).
+- **D-019** Rounds: a double KO or equal HP% on time-out is a draw, and nobody gets a win. Training mode
+  (`matchRules: false`) has no timer and never ends the match.
+- **D-020** The d20 roll is uniform over the remaining outcomes: P(20) = crit chance (5%, Lucky 8%), P(1) = 5%,
+  and 2–19 share the rest. The server's seeded RNG (part of `SimState`) decides it. The AI uses its own RNG outside
+  `SimState`, so the sim stays deterministic given inputs.
+
+## Items and classes
+
+- **D-005** The shield's hold action is **Shield Slam**: 8 damage, 35 poise, using heavy timings.
+- **D-006** Non-proficient **armor** costs −20% stamina regen. Non-proficient items follow PRD §6.3. **Contraptions
+  are never penalized or boosted by class** ("no class synergies").
+- **D-021** Pistol ammo is one pool per fighter: a 6-round magazine plus 12 reserve, 18 per round. Emptying the
+  magazine auto-reloads (2.5 s). Reloading only locks the pistol, not the other hand. To keep it from being free,
+  the pistol costs stamina: 6 per tap, 18 per fan. Fanning fires the whole remaining magazine over 0.8 s with
+  ±14° random spread from the sim RNG.
+- **D-022** Sorcerer metamagic: the class-ability button cycles none → Quicken → Twin → Empower. The armed option
+  applies to the next **staff** spell and is paid at cast time. Without enough SP it stays armed for later. Twin on a
+  beam doubles its DPS.
+- **D-023** Barbarian unarmored defense: with no armor, 15% damage reduction and Light mobility and poise. Unarmored
+  non-Barbarians get Light mobility and 0% reduction.
+- **D-024** Default quick-swap sets per class are in `packages/content/src/classes.ts`. They are editable in the menu
+  and saved to localStorage until M3 loadouts exist.
+
+## Netcode (M2)
+
+- **D-030** Snapshots carry the full authoritative `SimState` as JSON every tick, with floats rounded to 3 decimals
+  (≈1.5 KB). Each snapshot also carries the events from the last 4 ticks; clients dedupe them by tick. A dropped
+  snapshot therefore never loses a hit popup.
+- **D-031** Clients resend all unacked inputs, up to 12 per message, so a lost message costs nothing. The server
+  dedupes by `seq` and buffers at most 4 inputs per player, dropping the oldest. That bounds latency and blocks
+  speed-hacks. If the buffer runs dry, the server repeats the player's last input.
+- **D-032** Clock sync: each snapshot reports how many inputs the server has buffered for that player. The client
+  runs its tick clock up to ±5% faster or slower to keep about 1.5 buffered. This cut starved ticks ~6× at
+  150 ms / 2% loss.
+- **D-033** Prediction replays unacked inputs on top of each snapshot. The opponent's input is assumed neutral
+  during replay. Only the local fighter's position, facing and action are taken from the prediction. HP and every
+  hit, crit and event come from the server. Corrections over 5 cm are counted and smoothed visually over ~100 ms;
+  corrections over 2 m snap.
+- **D-034** The opponent is rendered 3 ticks (100 ms) behind the newest snapshot, interpolated, with a render clock
+  steered toward that target. Projectiles are drawn from the same interpolated snapshots. There is no hit rewind
+  (PRD §4.3).
+- **D-035** The client is served by `edgewrath-realtime` via Workers Static Assets (`run_worker_first` for
+  `/parties/*` and `/api/*`), so game WebSockets are same-origin. `edgewrath-api` is a stub until M3.
+- **D-036** Guest IDs are per browser tab (sessionStorage), so two tabs can fight and a reload reconnects to the
+  same slot. `?devUser=<name>` overrides the guest ID. It is only a client-side name until M3 auth exists. When auth
+  lands, the server must honour it only in `dev`.
+- **D-037** The Matchmaker pairs first-come-first-served for M2. It already creates the room with the `locationHint`
+  nearest the two players' midpoint (from `request.cf`). Rating and Gear Score windows come in M5.
+- **D-038** The network conditioner is client-side (`?lag=<rttMs>&loss=<pct>`). It delays both directions by RTT/2
+  ± jitter and drops messages, preserving order.
+
+## Art
+
+- **D-040** M1 ships **procedural low-poly characters, items and arena built from Babylon primitives**. Armor weight
+  and class are shown with material swaps and part toggles on one shared rig. Hand items attach to hand nodes.
+  KayKit GLBs are **not integrated yet**: downloading the asset packs needs the owner's go-ahead. `FighterView`'s
+  `update(dt, fighter, pose)` is the contract a GLB-based view must implement. Until then the M1 item "A Barbarian
+  (KayKit)" is only partly met, and `CREDITS.md` lists no third-party art.
+
+## Front-end
+
+- **D-041** Characters are saved locally (localStorage, 5 slots) until M3 moves them to D1 with Discord accounts.
+  All MVP items are available to every character for now: the stash and shop arrive with the M3 economy. The
+  win/loss record stored locally is cosmetic and never feeds rewards.
+- **D-042** Menus draw a live 3D backdrop. The create and gear screens show a character turntable (drag to spin)
+  with an idle stance and periodic showcase swings. The splash, main menu and mode wizard run an AI-vs-AI
+  attract-mode demo using the same sim. All screens share one spatial focus-navigation layer, so they work with
+  mouse, keyboard (arrows / Enter / Esc) and gamepad (D-pad or stick / A / B).
+
+## M1 acceptance status
+
+| Criterion                                                                                     | Status                                                                                                                                         |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Barbarian + Sorcerer vs AI dummy, third-person + lock-on                                      | ✅ (procedural models; KayKit pending, D-040)                                                                                                  |
+| Both hands tap/hold; block, parry, dodge, stamina, poise/stagger, HP; Rage and Sorcery points | ✅ (`packages/sim/test/combat.test.ts`)                                                                                                        |
+| Sword, axe, greataxe, shield, staff, pistol in either hand; pistol ammo + reload              | ✅                                                                                                                                             |
+| Three armor weights change speed, stamina, poise and dodge                                    | ✅ (tests + menu)                                                                                                                              |
+| d20 crit and fumble visuals                                                                   | ✅                                                                                                                                             |
+| Xbox/PlayStation pad and mouse/keyboard; prompts follow the device                            | ✅ (Playwright with a fake standard gamepad; real-pad check by a human still advised)                                                          |
+| 60 fps in desktop Chrome on a mid-range laptop                                                | ⚠️ ~56–57 fps averaged in headless Chrome (vsync-bound headless frame pacing) on an RX 7600 XT desktop. Not yet measured on a mid-range laptop |
+| `packages/sim` headless in Vitest; recorded input replays to an identical state               | ✅ (`replay.test.ts`, 3000 ticks)                                                                                                              |
+| Playwright smoke: load, inject input, no console errors                                       | ✅ (`tests/e2e/smoke.spec.ts`)                                                                                                                 |

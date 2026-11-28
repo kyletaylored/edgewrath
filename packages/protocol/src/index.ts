@@ -1,0 +1,142 @@
+import {
+  ARMOR_CHOICES,
+  type ArmorChoice,
+  CLASSES,
+  type ClassId,
+  type HandSet,
+  ITEMS,
+  type ItemId,
+} from "@edgewrath/content";
+import type { FighterLoadout, InputFrame, SimEvent, SimState } from "@edgewrath/sim";
+
+export const PROTOCOL_VERSION = 1;
+/** Inputs are resent until acked; this bounds each message. */
+export const MAX_INPUTS_PER_MESSAGE = 12;
+
+// ---------------------------------------------------------------- client → server
+
+export type ClientMessage =
+  | { t: "hello"; v: number; loadout: FighterLoadout }
+  | { t: "input"; frames: InputFrame[] }
+  | { t: "ping"; id: number; c: number };
+
+// ---------------------------------------------------------------- server → client
+
+export interface TickStats {
+  /** Mean / p95 of the measured interval between server ticks (ms). */
+  mean: number;
+  p95: number;
+  samples: number;
+}
+
+export type ServerMessage =
+  | { t: "welcome"; you: number; room: string; tickHz: number }
+  | { t: "waiting"; players: number }
+  | {
+      t: "snap";
+      tick: number;
+      /** Highest input seq the server has applied for the receiving player. */
+      ack: number;
+      /** Inputs buffered on the server for the receiving player (for latency tuning). */
+      queued: number;
+      /** Full authoritative state (events stripped; see `ev`). */
+      state: SimState;
+      /** Events from the last few ticks, so a dropped snapshot doesn't lose hits. Dedupe by tick. */
+      ev: [number, SimEvent[]][];
+      stats: TickStats;
+    }
+  | { t: "pong"; id: number; c: number }
+  | { t: "opponent"; status: "disconnected" | "reconnected"; grace: number }
+  | { t: "end"; winner: number; reason: "ko" | "forfeit" }
+  | { t: "error"; message: string };
+
+// ---------------------------------------------------------------- matchmaker
+
+export type MatchmakerClientMessage = { t: "queue" } | { t: "leave" };
+export type MatchmakerServerMessage = { t: "queued"; waiting: number } | { t: "matched"; room: string };
+
+export function encode(msg: ClientMessage | ServerMessage | MatchmakerClientMessage | MatchmakerServerMessage): string {
+  return JSON.stringify(msg, roundReplacer);
+}
+
+/** Trim floats in snapshots to 3 decimals: keeps messages small with no visible loss. */
+function roundReplacer(_key: string, value: unknown): unknown {
+  if (typeof value === "number" && !Number.isInteger(value)) return Math.round(value * 1000) / 1000;
+  return value;
+}
+
+export function decodeServer(raw: string): ServerMessage | null {
+  try {
+    const m = JSON.parse(raw) as ServerMessage;
+    return m && typeof m === "object" && typeof m.t === "string" ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- validation (server side, untrusted input)
+
+const clampInt = (v: unknown, lo: number, hi: number): number => {
+  const n = typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : 0;
+  return Math.max(lo, Math.min(hi, n));
+};
+
+export function sanitizeInput(raw: unknown): InputFrame | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.seq !== "number" || !Number.isFinite(r.seq) || r.seq < 1) return null;
+  return {
+    seq: Math.trunc(r.seq),
+    mx: clampInt(r.mx, -127, 127),
+    my: clampInt(r.my, -127, 127),
+    yaw: clampInt(r.yaw, 0, 65535),
+    buttons: clampInt(r.buttons, 0, 127),
+    swap: clampInt(r.swap, 0, 4),
+  };
+}
+
+export function sanitizeLoadout(raw: unknown): FighterLoadout | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.cls !== "string" || !(r.cls in CLASSES)) return null;
+  if (typeof r.armor !== "string" || !ARMOR_CHOICES.includes(r.armor as ArmorChoice)) return null;
+  if (!Array.isArray(r.sets) || r.sets.length < 1 || r.sets.length > 4) return null;
+  const sets: HandSet[] = [];
+  for (const s of r.sets) {
+    if (!Array.isArray(s) || s.length !== 2) return null;
+    const pick = (v: unknown): ItemId | null => (typeof v === "string" && v in ITEMS ? (v as ItemId) : null);
+    sets.push([pick(s[0]), pick(s[1])]);
+  }
+  // critChance is never accepted from clients (server-side traits only).
+  return { cls: r.cls as ClassId, armor: r.armor as ArmorChoice, sets };
+}
+
+export function decodeClient(raw: string): ClientMessage | null {
+  if (raw.length > 8192) return null;
+  let m: unknown;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!m || typeof m !== "object") return null;
+  const r = m as Record<string, unknown>;
+  switch (r.t) {
+    case "hello": {
+      const loadout = sanitizeLoadout(r.loadout);
+      return loadout ? { t: "hello", v: clampInt(r.v, 0, 1000), loadout } : null;
+    }
+    case "input": {
+      if (!Array.isArray(r.frames)) return null;
+      const frames = r.frames
+        .slice(-MAX_INPUTS_PER_MESSAGE)
+        .map(sanitizeInput)
+        .filter((f): f is InputFrame => f !== null);
+      return { t: "input", frames };
+    }
+    case "ping":
+      return { t: "ping", id: clampInt(r.id, 0, 2 ** 31), c: typeof r.c === "number" ? r.c : 0 };
+    default:
+      return null;
+  }
+}

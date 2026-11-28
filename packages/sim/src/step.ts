@@ -1,0 +1,697 @@
+import {
+  ARENA_RADIUS,
+  BODY_RADIUS,
+  DODGE,
+  HOLD_THRESHOLD,
+  ITEMS,
+  type ItemAction,
+  MATCH,
+  MELEE_ARC,
+  METAMAGIC_CYCLE,
+  MOVE,
+  RAGE,
+  SORCERY,
+  STAMINA,
+} from "@edgewrath/content";
+import { applyHit, stagger } from "./combat.js";
+import {
+  createFighter,
+  derivedStats,
+  handItem,
+  proficiencyMuls,
+  resetFighterForRound,
+  spendStamina,
+} from "./fighter.js";
+import { BTN, type InputFrame, NEUTRAL_INPUT, yawToRad } from "./input.js";
+import { angleTo, distSqPointSegment, q, rayCircle, turnToward, wrapAngle } from "./math.js";
+import { rand } from "./rng.js";
+import type { ActionState, Fighter, FighterLoadout, Hand, SimConfig, SimState } from "./types.js";
+
+const BEAM_PULSE = 0.25;
+const BUFFER_TTL = 0.35;
+const INSTANT = 1e-4;
+
+export function createSim(seed: number, loadouts: FighterLoadout[], config: Partial<SimConfig> = {}): SimState {
+  return {
+    tick: 0,
+    rng: seed >>> 0,
+    nextId: 1,
+    fighters: loadouts.map((l, i) => createFighter(i, l)),
+    projectiles: [],
+    match: {
+      phase: "countdown",
+      timer: MATCH.countdown,
+      round: 1,
+      wins: loadouts.map(() => 0),
+      roundWinner: -1,
+      matchWinner: -1,
+      flawless: loadouts.map(() => 1),
+    },
+    config: { matchRules: true, ...config },
+    events: [],
+  };
+}
+
+/** Deterministic fixed-timestep step: step(state, inputs, dt) → new state. Input i drives fighter i. */
+export function step(prev: SimState, inputs: ReadonlyArray<InputFrame | undefined>, dt: number): SimState {
+  const state = structuredClone(prev);
+  state.events = [];
+  state.tick++;
+
+  updateMatch(state, dt);
+  const fighting = state.match.phase === "fighting";
+
+  for (const f of state.fighters) {
+    const input = inputs[f.id] ?? NEUTRAL_INPUT;
+    if (fighting && f.hp > 0) processInput(state, f, input, dt);
+    else idle(f);
+    f.prevButtons = input.buttons;
+    f.prevSwap = input.swap;
+  }
+  for (const f of state.fighters) updateTimers(state, f, dt);
+  for (const f of state.fighters) if (f.action) updateAction(state, f, dt);
+  resolveCollisions(state);
+  updateProjectiles(state, dt);
+  if (fighting) checkRoundEnd(state);
+  return state;
+}
+
+function idle(f: Fighter): void {
+  f.vx = 0;
+  f.vz = 0;
+  f.block = -1;
+  f.hold = [-1, -1];
+}
+
+function opponentOf(state: SimState, f: Fighter): Fighter | undefined {
+  return state.fighters.find((o) => o.id !== f.id && o.hp > 0);
+}
+
+// ---------------------------------------------------------------- input
+
+function processInput(state: SimState, f: Fighter, input: InputFrame, dt: number): void {
+  const held = input.buttons;
+  const pressed = held & ~f.prevButtons;
+  const released = ~held & f.prevButtons;
+
+  if (pressed & BTN.LOCK) {
+    f.lockTarget = f.lockTarget >= 0 ? -1 : (opponentOf(state, f)?.id ?? -1);
+  }
+  if (f.lockTarget >= 0 && !(state.fighters[f.lockTarget]?.hp ?? 0)) f.lockTarget = -1;
+
+  if (pressed & BTN.ABILITY) useAbility(state, f);
+
+  if (input.swap > 0 && input.swap !== f.prevSwap && !f.action && f.stagger <= 0) {
+    const idx = input.swap - 1;
+    if (idx < f.loadout.sets.length && idx !== f.setIndex) {
+      f.setIndex = idx;
+      f.hold = [-1, -1];
+    }
+  }
+
+  if (pressed & BTN.DODGE) tryDodge(state, f, input);
+
+  for (const h of [0, 1] as const) {
+    const btn = h === 0 ? BTN.LEFT : BTN.RIGHT;
+    if (pressed & btn) {
+      f.hold[h] = 0;
+    } else if (held & btn) {
+      if (f.hold[h] >= 0) {
+        f.hold[h] += dt;
+        if (f.hold[h] >= HOLD_THRESHOLD) {
+          requestAttack(state, f, h, true);
+          f.hold[h] = -2;
+        }
+      }
+    } else if (released & btn) {
+      if (f.hold[h] >= 0) requestAttack(state, f, h, false);
+      f.hold[h] = -1;
+    }
+    if (f.action?.kind === "beam" && f.action.hand === h && !(held & btn)) f.action.channeling = false;
+  }
+
+  const canBlock = !f.action && f.stagger <= 0 && !f.dodge && f.rageActive <= 0;
+  if (held & BTN.BLOCK && canBlock) {
+    if (f.block < 0) f.block = 0;
+  } else {
+    f.block = -1;
+  }
+
+  move(state, f, input, dt);
+}
+
+function useAbility(state: SimState, f: Fighter): void {
+  if (f.loadout.cls === "barbarian") {
+    if (f.rage >= RAGE.max && f.rageActive <= 0) {
+      f.rageActive = RAGE.duration;
+      f.block = -1;
+      state.events.push({ type: "rage", fighter: f.id });
+    }
+  } else if (f.loadout.cls === "sorcerer") {
+    const i = METAMAGIC_CYCLE.indexOf(f.metamagic);
+    f.metamagic = METAMAGIC_CYCLE[(i + 1) % METAMAGIC_CYCLE.length] ?? "none";
+    state.events.push({ type: "metamagic", fighter: f.id, meta: f.metamagic });
+  }
+}
+
+function inRecovery(a: ActionState): boolean {
+  return a.t >= a.windup + a.active;
+}
+
+function tryDodge(state: SimState, f: Fighter, input: InputFrame): void {
+  if (f.dodge || f.stagger > 0 || f.stamina <= 0) return;
+  if (f.action && !inRecovery(f.action)) return; // can dodge-cancel recovery only
+  const w = derivedStats(f.loadout).weight;
+  const dir = worldMove(input);
+  let dx = dir.x;
+  let dz = dir.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.2) {
+    // No direction: roll/sidestep backwards, shoulder-check charges forward.
+    const sign = w.dodge === "shoulder" ? 1 : -1;
+    dx = Math.sin(f.face) * sign;
+    dz = Math.cos(f.face) * sign;
+  } else {
+    dx /= len;
+    dz /= len;
+  }
+  f.action = null;
+  f.buffered = null;
+  f.block = -1;
+  spendStamina(f, STAMINA.costDodge);
+  f.dodge = { t: 0, duration: w.dodgeDuration, dx, dz, speed: w.dodgeDistance / w.dodgeDuration, checked: false };
+  state.events.push({ type: "dodge", fighter: f.id });
+}
+
+function worldMove(input: InputFrame): { x: number; z: number; mag: number } {
+  const mx = input.mx / 127;
+  const my = input.my / 127;
+  const mag = Math.min(1, Math.hypot(mx, my));
+  if (mag < 0.15) return { x: 0, z: 0, mag: 0 };
+  const yaw = yawToRad(input.yaw);
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  // right = (cos, -sin)
+  const x = fx * my + Math.cos(yaw) * mx;
+  const z = fz * my - Math.sin(yaw) * mx;
+  const n = Math.hypot(x, z) || 1;
+  return { x: (x / n) * mag, z: (z / n) * mag, mag };
+}
+
+function move(state: SimState, f: Fighter, input: InputFrame, dt: number): void {
+  if (f.dodge) return; // dodge motion handled in timers
+  if (f.stagger > 0) {
+    f.vx = 0;
+    f.vz = 0;
+    return;
+  }
+  const w = derivedStats(f.loadout).weight;
+  const dir = worldMove(input);
+  const locked = f.lockTarget >= 0 ? state.fighters[f.lockTarget] : undefined;
+  let speed = (locked ? MOVE.lockedStrafeSpeed : MOVE.baseSpeed) * w.moveSpeedMul;
+  if (f.action) speed *= MOVE.attackingSpeedMul;
+  if (f.block >= 0) speed *= MOVE.blockingSpeedMul;
+  f.vx = dir.x * speed;
+  f.vz = dir.z * speed;
+  f.x += f.vx * dt;
+  f.z += f.vz * dt;
+
+  let turnMul = 1;
+  if (f.action) turnMul = f.action.t < f.action.windup ? 0.6 : 0.15;
+  const maxTurn = MOVE.turnRate * turnMul * dt;
+  if (locked) {
+    f.face = turnToward(f.face, angleTo(f.x, f.z, locked.x, locked.z), maxTurn);
+  } else if (dir.mag > 0) {
+    f.face = turnToward(f.face, Math.atan2(dir.x, dir.z), maxTurn);
+  }
+}
+
+// ---------------------------------------------------------------- actions
+
+function requestAttack(state: SimState, f: Fighter, hand: Hand, heavy: boolean): void {
+  const free = !f.action && f.stagger <= 0 && !f.dodge;
+  if (free) {
+    startAction(state, f, hand, heavy);
+  } else {
+    f.buffered = { hand, heavy, ttl: BUFFER_TTL };
+  }
+}
+
+function activeDuration(act: ItemAction): number {
+  switch (act.kind) {
+    case "melee":
+      return act.active;
+    case "beam":
+      return act.maxChannel;
+    case "fan":
+      return act.duration;
+    default:
+      return INSTANT;
+  }
+}
+
+function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): boolean {
+  const item = handItem(f, hand);
+  if (!item) return false;
+  const act = heavy ? item.hold : item.tap;
+  let shots = 0;
+  if (item.ammo) {
+    if (f.ammo.reload > 0) return false;
+    if (f.ammo.mag <= 0) {
+      startReload(state, f);
+      return false;
+    }
+    shots = act.kind === "fan" ? f.ammo.mag : 1;
+  }
+  if (f.stamina <= 0) return false;
+
+  const prof = proficiencyMuls(f.loadout, item);
+  let dmgMul = prof.dmg * (f.rageActive > 0 ? RAGE.damageMul : 1);
+  let windup = act.windup;
+  let meta = "none" as ActionState["meta"];
+  if (item.category === "focus" && f.metamagic !== "none") {
+    const cost = SORCERY.cost[f.metamagic];
+    if (f.sp >= cost) {
+      f.sp -= cost;
+      meta = f.metamagic;
+      f.metamagic = "none";
+      if (meta === "quicken") windup *= SORCERY.quickenWindupMul;
+      if (meta === "empower") dmgMul *= SORCERY.empowerDamageMul;
+    }
+  }
+
+  spendStamina(f, act.stamina * prof.stamina);
+  f.block = -1;
+  f.buffered = null;
+  f.action = {
+    hand,
+    item: item.id,
+    heavy,
+    kind: act.kind,
+    t: 0,
+    windup,
+    active: activeDuration(act),
+    recovery: act.recovery,
+    hitMask: 0,
+    meta,
+    dmgMul,
+    count: 0,
+    shots,
+    channeling: true,
+  };
+  state.events.push({ type: "swing", fighter: f.id, hand, heavy, item: item.id });
+  return true;
+}
+
+function startReload(state: SimState, f: Fighter): void {
+  const ammo = ITEMS.pistol.ammo;
+  if (!ammo || f.ammo.reload > 0 || f.ammo.reserve <= 0 || f.ammo.mag >= ammo.magazine) return;
+  f.ammo.reload = ammo.reload;
+  state.events.push({ type: "reload", fighter: f.id });
+}
+
+function actionDef(a: ActionState): ItemAction {
+  const item = ITEMS[a.item];
+  return a.heavy ? item.hold : item.tap;
+}
+
+function updateAction(state: SimState, f: Fighter, dt: number): void {
+  const a = f.action;
+  if (!a) return;
+  const prevT = a.t;
+  a.t += dt;
+  const def = actionDef(a);
+  const ws = a.windup;
+
+  switch (def.kind) {
+    case "melee":
+      if (a.t > ws && prevT < ws + a.active) meleeSweep(state, f, a, def.reach, def.damage, def.poise, prevT);
+      break;
+    case "projectile":
+      if (prevT < ws && a.t >= ws) fireBolt(state, f, a, def.damage, def.poise, def.speed, def.range, def.radius);
+      break;
+    case "hitscan":
+      if (prevT < ws && a.t >= ws) fireShot(state, f, a, def.damage, def.poise, def.range, 0);
+      break;
+    case "fan": {
+      const interval = def.duration / Math.max(1, a.shots);
+      while (a.count < a.shots && ws + a.count * interval <= a.t) {
+        const spread = (rand(state) * 2 - 1) * def.spread;
+        fireShot(state, f, a, def.damage, def.poise, def.range, spread);
+        a.count++;
+      }
+      break;
+    }
+    case "beam":
+      if (a.t > ws) {
+        if (!a.channeling && a.t - ws < a.active) a.active = Math.max(INSTANT, a.t - ws);
+        const channelT = Math.min(a.t, ws + a.active) - ws;
+        const twin = a.meta === "twin" ? 2 : 1;
+        while (a.count * BEAM_PULSE <= channelT && a.count * BEAM_PULSE < a.active) {
+          beamPulse(state, f, a, def.dps * BEAM_PULSE * twin, def.poisePerSec * BEAM_PULSE, def.range);
+          a.count++;
+        }
+      }
+      break;
+  }
+
+  if (f.action && a.t >= a.windup + a.active + a.recovery) {
+    f.action = null;
+    const b = f.buffered;
+    if (b && b.ttl > 0 && f.stagger <= 0) startAction(state, f, b.hand, b.heavy);
+  }
+}
+
+function meleeSweep(
+  state: SimState,
+  f: Fighter,
+  a: ActionState,
+  reach: number,
+  damage: number,
+  poise: number,
+  prevT: number,
+): void {
+  const p0 = Math.max(0, (prevT - a.windup) / a.active);
+  const p1 = Math.min(1, (a.t - a.windup) / a.active);
+  const dir = a.hand === 1 ? 1 : -1; // right hand sweeps right→left, left hand mirrors
+  const arc = a.heavy ? MELEE_ARC * 0.6 : MELEE_ARC;
+  const samples = 4;
+  for (const target of state.fighters) {
+    if (target.id === f.id || target.hp <= 0 || a.hitMask & (1 << target.id)) continue;
+    for (let i = 0; i <= samples; i++) {
+      const p = p0 + ((p1 - p0) * i) / samples;
+      const ang = f.face + dir * arc * (1 - 2 * p);
+      const sx = Math.sin(ang);
+      const sz = Math.cos(ang);
+      const tipX = f.x + sx * (reach + BODY_RADIUS * 0.5);
+      const tipZ = f.z + sz * (reach + BODY_RADIUS * 0.5);
+      const baseX = f.x + sx * 0.25;
+      const baseZ = f.z + sz * 0.25;
+      if (distSqPointSegment(target.x, target.z, baseX, baseZ, tipX, tipZ) <= BODY_RADIUS * BODY_RADIUS) {
+        a.hitMask |= 1 << target.id;
+        applyHit(state, f, target, { damage, poise, dmgMul: a.dmgMul, melee: true, fromX: f.x, fromZ: f.z });
+        break;
+      }
+    }
+    if (!f.action) return; // parried mid-swing
+  }
+}
+
+function fireBolt(
+  state: SimState,
+  f: Fighter,
+  a: ActionState,
+  damage: number,
+  poise: number,
+  speed: number,
+  range: number,
+  radius: number,
+): void {
+  const angles = a.meta === "twin" ? [-SORCERY.twinSpread, SORCERY.twinSpread] : [0];
+  for (const off of angles) {
+    const ang = f.face + off;
+    state.projectiles.push({
+      id: state.nextId++,
+      owner: f.id,
+      x: f.x + Math.sin(ang) * 0.6,
+      z: f.z + Math.cos(ang) * 0.6,
+      vx: Math.sin(ang) * speed,
+      vz: Math.cos(ang) * speed,
+      traveled: 0,
+      range,
+      radius,
+      damage,
+      poise,
+      dmgMul: a.dmgMul,
+    });
+  }
+}
+
+/** Hitscan ray from the fighter along facing+offset. Returns the first fighter hit. */
+function castRay(state: SimState, f: Fighter, angle: number, range: number): { target?: Fighter; dist: number } {
+  const dx = Math.sin(angle);
+  const dz = Math.cos(angle);
+  let best: Fighter | undefined;
+  let bestT = range;
+  for (const t of state.fighters) {
+    if (t.id === f.id || t.hp <= 0) continue;
+    const d = rayCircle(f.x, f.z, dx, dz, t.x, t.z, BODY_RADIUS, range);
+    if (d >= 0 && d < bestT) {
+      bestT = d;
+      best = t;
+    }
+  }
+  // Stop at the arena wall.
+  const wall = rayToWall(f.x, f.z, dx, dz);
+  if (!best) bestT = Math.min(range, wall);
+  return { target: best, dist: bestT };
+}
+
+function rayToWall(x: number, z: number, dx: number, dz: number): number {
+  // Solve |p + t d| = R for t > 0.
+  const b = x * dx + z * dz;
+  const c = x * x + z * z - ARENA_RADIUS * ARENA_RADIUS;
+  return -b + Math.sqrt(Math.max(0, b * b - c));
+}
+
+function fireShot(
+  state: SimState,
+  f: Fighter,
+  a: ActionState,
+  damage: number,
+  poise: number,
+  range: number,
+  spread: number,
+): void {
+  if (f.ammo.mag <= 0) return;
+  f.ammo.mag--;
+  const ang = f.face + spread;
+  const { target, dist } = castRay(state, f, ang, range);
+  state.events.push({
+    type: "fire",
+    fighter: f.id,
+    item: a.item,
+    x: q(f.x),
+    z: q(f.z),
+    tx: q(f.x + Math.sin(ang) * dist),
+    tz: q(f.z + Math.cos(ang) * dist),
+    hit: !!target,
+  });
+  if (target) applyHit(state, f, target, { damage, poise, dmgMul: a.dmgMul, melee: false, fromX: f.x, fromZ: f.z });
+  if (f.ammo.mag <= 0) startReload(state, f);
+}
+
+function beamPulse(state: SimState, f: Fighter, a: ActionState, damage: number, poise: number, range: number): void {
+  const { target } = castRay(state, f, f.face, range);
+  if (target) applyHit(state, f, target, { damage, poise, dmgMul: a.dmgMul, melee: false, fromX: f.x, fromZ: f.z });
+}
+
+// ---------------------------------------------------------------- timers & physics
+
+function updateTimers(state: SimState, f: Fighter, dt: number): void {
+  const stats = derivedStats(f.loadout);
+
+  if (f.staminaDelay > 0) f.staminaDelay = Math.max(0, f.staminaDelay - dt);
+  else if (f.block < 0 && !f.action && !f.dodge)
+    f.stamina = Math.min(STAMINA.max, f.stamina + STAMINA.regenPerSec * stats.staminaRegenMul * dt);
+
+  if (f.block >= 0) f.block += dt;
+
+  if (f.poiseTimer > 0) {
+    f.poiseTimer -= dt;
+    if (f.poiseTimer <= 0) f.poise = f.maxPoise;
+  }
+
+  if (f.stagger > 0) f.stagger = Math.max(0, f.stagger - dt);
+
+  if (f.rageActive > 0) {
+    f.rageActive = Math.max(0, f.rageActive - dt);
+    f.rage = (RAGE.max * f.rageActive) / RAGE.duration;
+  } else {
+    f.combatTimer += dt;
+    if (f.combatTimer > RAGE.decayDelay) f.rage = Math.max(0, f.rage - RAGE.decayPerSec * dt);
+  }
+
+  if (f.loadout.cls === "sorcerer") {
+    if (f.sp < SORCERY.max) {
+      f.spTimer += dt;
+      if (f.spTimer >= SORCERY.regenInterval) {
+        f.sp++;
+        f.spTimer -= SORCERY.regenInterval;
+      }
+    } else {
+      f.spTimer = 0;
+    }
+  }
+
+  if (f.ammo.reload > 0) {
+    f.ammo.reload = Math.max(0, f.ammo.reload - dt);
+    if (f.ammo.reload === 0) {
+      const mag = ITEMS.pistol.ammo?.magazine ?? 6;
+      const take = Math.min(mag - f.ammo.mag, f.ammo.reserve);
+      f.ammo.mag += take;
+      f.ammo.reserve -= take;
+    }
+  }
+
+  if (f.buffered) {
+    f.buffered.ttl -= dt;
+    if (f.buffered.ttl <= 0) f.buffered = null;
+  }
+
+  const d = f.dodge;
+  if (d) {
+    f.vx = d.dx * d.speed;
+    f.vz = d.dz * d.speed;
+    f.x += f.vx * dt;
+    f.z += f.vz * dt;
+    d.t += dt;
+    if (stats.weight.dodge === "shoulder" && !d.checked) {
+      for (const o of state.fighters) {
+        if (o.id === f.id || o.hp <= 0) continue;
+        if (Math.hypot(o.x - f.x, o.z - f.z) < BODY_RADIUS * 2 + 0.25) {
+          d.checked = true;
+          o.poise -= DODGE.shoulderCheckPoise;
+          o.poiseTimer = 2;
+          if (o.poise <= 0) {
+            o.poise = o.maxPoise;
+            stagger(state, o, 0.6);
+          }
+        }
+      }
+    }
+    if (d.t >= d.duration) {
+      f.dodge = null;
+      f.vx = 0;
+      f.vz = 0;
+    }
+  }
+}
+
+function resolveCollisions(state: SimState): void {
+  const fs = state.fighters;
+  for (let i = 0; i < fs.length; i++) {
+    for (let j = i + 1; j < fs.length; j++) {
+      const a = fs[i];
+      const b = fs[j];
+      if (!a || !b || a.hp <= 0 || b.hp <= 0) continue;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dz);
+      const min = BODY_RADIUS * 2;
+      if (d < min) {
+        const nx = d > 1e-6 ? dx / d : 1;
+        const nz = d > 1e-6 ? dz / d : 0;
+        const push = (min - d) / 2;
+        a.x -= nx * push;
+        a.z -= nz * push;
+        b.x += nx * push;
+        b.z += nz * push;
+      }
+    }
+  }
+  const limit = ARENA_RADIUS - BODY_RADIUS;
+  for (const f of fs) {
+    const r = Math.hypot(f.x, f.z);
+    if (r > limit) {
+      f.x *= limit / r;
+      f.z *= limit / r;
+    }
+    f.face = wrapAngle(f.face);
+  }
+}
+
+function updateProjectiles(state: SimState, dt: number): void {
+  const keep = [];
+  for (const p of state.projectiles) {
+    const nx = p.x + p.vx * dt;
+    const nz = p.z + p.vz * dt;
+    let consumed = false;
+    for (const t of state.fighters) {
+      if (t.id === p.owner || t.hp <= 0) continue;
+      const r = BODY_RADIUS + p.radius;
+      if (distSqPointSegment(t.x, t.z, p.x, p.z, nx, nz) <= r * r) {
+        const owner = state.fighters[p.owner];
+        if (!owner) continue;
+        const res = applyHit(state, owner, t, {
+          damage: p.damage,
+          poise: p.poise,
+          dmgMul: p.dmgMul,
+          melee: false,
+          fromX: p.x,
+          fromZ: p.z,
+        });
+        if (res !== "evaded") consumed = true;
+        break;
+      }
+    }
+    p.traveled += Math.hypot(nx - p.x, nz - p.z);
+    p.x = nx;
+    p.z = nz;
+    if (!consumed && p.traveled < p.range && Math.hypot(p.x, p.z) < ARENA_RADIUS) keep.push(p);
+  }
+  state.projectiles = keep;
+}
+
+// ---------------------------------------------------------------- match rules (PRD §6.2)
+
+function updateMatch(state: SimState, dt: number): void {
+  const m = state.match;
+  switch (m.phase) {
+    case "countdown":
+      m.timer -= dt;
+      if (m.timer <= 0) {
+        m.phase = "fighting";
+        m.timer = MATCH.roundTime;
+        state.events.push({ type: "roundStart", round: m.round });
+      }
+      break;
+    case "fighting":
+      if (state.config.matchRules) m.timer = Math.max(0, m.timer - dt);
+      break;
+    case "roundEnd":
+      m.timer -= dt;
+      if (m.timer <= 0) {
+        const champ = m.wins.findIndex((w) => w >= MATCH.roundsToWin);
+        if (state.config.matchRules && champ >= 0) {
+          m.phase = "matchEnd";
+          m.matchWinner = champ;
+          m.timer = 0;
+          state.events.push({ type: "matchEnd", winner: champ });
+        } else {
+          m.round++;
+          m.phase = "countdown";
+          m.timer = MATCH.countdown;
+          m.roundWinner = -1;
+          m.flawless = m.flawless.map(() => 1);
+          state.projectiles = [];
+          for (const f of state.fighters) resetFighterForRound(f);
+        }
+      }
+      break;
+    case "matchEnd":
+      break;
+  }
+}
+
+function checkRoundEnd(state: SimState): void {
+  const m = state.match;
+  const alive = state.fighters.filter((f) => f.hp > 0);
+  let winner = -1;
+  if (alive.length === 0) winner = 2;
+  else if (alive.length === 1) winner = alive[0]?.id ?? -1;
+  else if (state.config.matchRules && m.timer <= 0) {
+    const [a, b] = state.fighters;
+    if (a && b) {
+      const pa = a.hp / a.maxHp;
+      const pb = b.hp / b.maxHp;
+      winner = pa > pb ? 0 : pb > pa ? 1 : 2;
+    }
+  }
+  if (winner < 0) return;
+  m.phase = "roundEnd";
+  m.timer = MATCH.roundEndPause;
+  m.roundWinner = winner;
+  if (winner !== 2) m.wins[winner] = (m.wins[winner] ?? 0) + 1;
+  state.events.push({ type: "roundEnd", winner });
+}
