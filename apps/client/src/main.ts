@@ -4,6 +4,7 @@ import { Engine } from "@babylonjs/core";
 import { CLASSES, type ClassId } from "@edgewrath/content";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
 import { LocalGame } from "./game/LocalGame.js";
+import { LocalHorde } from "./game/LocalHorde.js";
 import { Session } from "./game/Session.js";
 import { InputManager } from "./input/InputManager.js";
 import type { OnlineChoice } from "./net/connect.js";
@@ -37,6 +38,7 @@ let current: { profile: CharacterView | null; setup: MatchSetup | null } = { pro
 const account = new Account();
 let lastOffline: OfflineChoice | null = null;
 let lastOnline: OnlineChoice | null = null;
+let lastHorde: { player: FighterLoadout; startWave: number } | null = null;
 
 const session = new Session(engine, input, hud, popups, {
   async onMatchEnd(winner, localId) {
@@ -48,21 +50,34 @@ const session = new Session(engine, input, hud, popups, {
     if (online && game && "rewards" in game) {
       // The MatchRoom pays out after writing to D1; wait briefly for its message.
       const r = await (game as { rewards: Promise<RewardMsg | null> }).rewards;
+      const drops = r?.drops
+        ? Object.entries(r.drops)
+            .filter(([, n]) => n > 0)
+            .map(([m, n]) => `+${n} ${m === "dragonscale" ? "Dragonscale" : m}`)
+            .join(" · ")
+        : "";
+      const waveLine = r?.wave ? `<p class="small">Reached wave ${r.wave}${drops ? ` · ${drops}` : ""}</p>` : "";
       if (r && !r.guest) {
-        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}!</b>` : ""}</p>`;
+        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}!</b>` : ""}</p>${waveLine}`;
         await account.refresh();
       } else if (r?.guest) {
-        rewardLine = `<p class="small">Guest match — sign in to earn gold and XP.</p>`;
+        rewardLine = `${waveLine}<p class="small">Guest match — sign in to earn gold and XP.</p>`;
       }
+    } else if (current.setup?.mode === "horde") {
+      const s = session.active instanceof LocalHorde ? session.active.sim : null;
+      rewardLine = `<p class="small">Reached wave ${s?.horde?.wave ?? "?"} (offline — nothing earned)</p>`;
     } else if (p && current.setup?.mode !== "training") {
       account.roster.record(p.id, won);
     }
     const fresh = p ? (account.roster.list().find((c) => c.id === p.id) ?? p) : null;
+    const horde = current.setup?.mode === "horde";
     const buttons = [
       {
-        label: "Rematch",
+        label: horde ? "Run it back" : "Rematch",
         action: () => {
-          if (online && lastOnline) void startOnline(lastOnline);
+          if (current.setup?.mode === "horde" && lastHorde && !online)
+            startLocalHorde(lastHorde.player, lastHorde.startWave);
+          else if (online && lastOnline) void startOnline(lastOnline);
           else if (lastOffline) startOffline(lastOffline);
         },
       },
@@ -78,7 +93,7 @@ const session = new Session(engine, input, hud, popups, {
     showDialog(
       menuRoot,
       input,
-      won ? "Victory!" : "Defeat",
+      horde ? "Run over" : won ? "Victory!" : "Defeat",
       `${won ? "The bards will sing of this. Badly." : "The dice were clearly loaded."}${rewardLine}${record}`,
       buttons,
     );
@@ -121,6 +136,12 @@ const flow = new Flow({
         aiMode: setup.mode === "duel" ? setup.ai : "dummy",
         training: setup.mode === "training",
       });
+    } else if (setup.mode === "horde") {
+      session.preloadHorde();
+      // Online (signed-in or guest account): the HordeRun DO runs it and pays out. Otherwise offline.
+      if (account.roster.mode === "account") {
+        void startOnline({ player, room: null, characterId: profile.id, mode: "horde", startWave: setup.startWave });
+      } else startLocalHorde(player, setup.startWave);
     } else {
       void startOnline({
         player,
@@ -149,6 +170,13 @@ function startOffline(choice: OfflineChoice): void {
       training: choice.training,
     }),
   );
+}
+
+function startLocalHorde(player: FighterLoadout, startWave: number): void {
+  lastHorde = { player, startWave };
+  flow.hide();
+  session.preloadHorde();
+  session.start(new LocalHorde(player, Number(params.get("seed")) || Date.now() & 0x7fffffff, startWave));
 }
 
 async function startOnline(choice: OnlineChoice): Promise<void> {
@@ -191,7 +219,7 @@ const hooks = {
   },
   state: () => {
     const g = session.active;
-    return g instanceof LocalGame ? g.sim : null;
+    return g instanceof LocalGame || g instanceof LocalHorde ? g.sim : null;
   },
   frame: () => session.frameData,
   fps: () => session.fps(),
@@ -212,6 +240,13 @@ if (auto === "offline") {
     ai: (params.get("ai") as AiMode) ?? undefined,
     training: params.has("training"),
   });
+} else if (auto === "horde") {
+  const cls = (params.get("cls") as ClassId) ?? "barbarian";
+  current = { profile: null, setup: { mode: "horde", startWave: Number(params.get("wave")) || 1 } };
+  startLocalHorde(
+    { cls, armor: CLASSES[cls].defaultArmor, sets: [...CLASSES[cls].defaultSets] },
+    Number(params.get("wave")) || 1,
+  );
 } else if (auto === "online") {
   const cls = (params.get("cls") as ClassId) ?? "barbarian";
   void startOnline({
@@ -228,4 +263,11 @@ if (auto === "offline") {
   }
 }
 
-type RewardMsg = { guest: boolean; gold: number; xp: number; level: number };
+type RewardMsg = {
+  guest: boolean;
+  gold: number;
+  xp: number;
+  level: number;
+  wave?: number;
+  drops?: Record<string, number>;
+};

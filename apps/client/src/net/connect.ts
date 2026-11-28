@@ -10,6 +10,8 @@ export interface OnlineChoice {
   room: string | null;
   /** Signed-in players: the server loads this character's gear from D1. */
   characterId?: string;
+  mode?: "duel" | "horde";
+  startWave?: number;
 }
 
 export interface ConnectOptions {
@@ -57,14 +59,25 @@ function quickMatch(host: string, guest: string, onStatus: (t: string) => void):
 export async function connectOnline(choice: OnlineChoice, opts: ConnectOptions): Promise<GameMode> {
   const host = opts.host ?? location.host;
   const guest = guestId();
-  opts.onStatus(choice.room ? `Joining room “${choice.room}”…` : "Searching for a worthy opponent…");
-  const room = choice.room ?? (await quickMatch(host, guest, opts.onStatus));
+  opts.onStatus(
+    choice.mode === "horde"
+      ? "Summoning the horde…"
+      : choice.room
+        ? `Joining room “${choice.room}”…`
+        : "Searching for a worthy opponent…",
+  );
+  const horde = choice.mode === "horde";
+  const room = horde
+    ? `h-${crypto.randomUUID().slice(0, 18)}`
+    : (choice.room ?? (await quickMatch(host, guest, opts.onStatus)));
   const game = new NetGame({
     host,
     room,
     guest,
     loadout: choice.player,
     characterId: choice.characterId,
+    party: horde ? "horde-run" : "match-room",
+    startWave: choice.startWave,
     link: new LinkSim(opts.lag, opts.loss),
     debugRoot: opts.debugRoot,
     onStatus: opts.onStatus,

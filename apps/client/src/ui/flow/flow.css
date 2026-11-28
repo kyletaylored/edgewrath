@@ -1087,3 +1087,26 @@
   justify-self: start;
   margin-bottom: 2px;
 }
+.tier.t4 {
+  background: linear-gradient(#e2483d, #7a1d12);
+  color: #ffe7c2;
+  box-shadow: 0 0 8px rgba(226, 72, 61, 0.6);
+}
+.mats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mat {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(40, 28, 20, 0.85);
+  border: 1px solid var(--edge);
+  font-size: 13px;
+}
+.mat b {
+  color: var(--gold);
+}
+.mat.dragonscale {
+  border-color: #e2483d;
+}

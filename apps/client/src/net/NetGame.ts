@@ -41,6 +41,10 @@ export interface NetGameOptions {
   guest: string;
   loadout: FighterLoadout;
   characterId?: string;
+  /** "match-room" (1v1, default) or "horde-run". */
+  party?: string;
+  /** Dev-only horde start wave (ignored by the server outside dev). */
+  startWave?: number;
   link: LinkSim;
   debugRoot: HTMLElement;
   onStatus(text: string): void;
@@ -83,9 +87,9 @@ export class NetGame implements GameMode {
   private timers: number[] = [];
   private debugVisible = true;
 
-  private rewardsResolve!: (r: { guest: boolean; gold: number; xp: number; level: number } | null) => void;
+  private rewardsResolve!: (r: RewardMsg | null) => void;
   /** Resolves with the server's reward message (or null after a timeout). */
-  readonly rewards: Promise<{ guest: boolean; gold: number; xp: number; level: number } | null>;
+  readonly rewards: Promise<RewardMsg | null>;
   private readyResolve!: () => void;
   private readyReject!: (e: Error) => void;
   readonly ready: Promise<void>;
@@ -100,13 +104,19 @@ export class NetGame implements GameMode {
     });
     this.sock = new PartySocket({
       host: opts.host,
-      party: "match-room",
+      party: opts.party ?? "match-room",
       room: opts.room,
       id: opts.guest,
       query: { guest: opts.guest },
     });
     this.sock.addEventListener("open", () =>
-      this.send({ t: "hello", v: PROTOCOL_VERSION, loadout: opts.loadout, characterId: opts.characterId }),
+      this.send({
+        t: "hello",
+        v: PROTOCOL_VERSION,
+        loadout: opts.loadout,
+        characterId: opts.characterId,
+        startWave: opts.startWave,
+      }),
     );
     this.sock.addEventListener("message", (e: MessageEvent) => {
       const data = String(e.data);
@@ -172,7 +182,7 @@ export class NetGame implements GameMode {
         );
         break;
       case "rewards":
-        this.rewardsResolve({ guest: m.guest, gold: m.gold, xp: m.xp, level: m.level });
+        this.rewardsResolve({ guest: m.guest, gold: m.gold, xp: m.xp, level: m.level, wave: m.wave, drops: m.drops });
         break;
       case "end":
         window.setTimeout(() => this.rewardsResolve(null), 6000);
@@ -304,8 +314,10 @@ export class NetGame implements GameMode {
         poses[id] = myPose;
         continue;
       }
-      const fa = a.state.fighters[id] as Fighter;
-      const fb = b.state.fighters[id] ?? fa;
+      // Horde slots can appear between snapshots: fall back to whichever side has the fighter.
+      const fb0 = b.state.fighters[id] ?? latest.state.fighters[id];
+      const fa = (a.state.fighters[id] ?? fb0) as Fighter;
+      const fb = fb0 ?? fa;
       const teleport = Math.hypot(fb.x - fa.x, fb.z - fa.z) > 3;
       const k = teleport ? 1 : t;
       poses[id] = {
@@ -330,7 +342,7 @@ export class NetGame implements GameMode {
       match.phase = "matchEnd";
       match.matchWinner = this.forcedEnd.winner;
     }
-    return { localId: this.localId, fighters, poses, projectiles, match };
+    return { localId: this.localId, fighters, poses, projectiles, match, horde: latest.state.horde };
   }
 
   /**
@@ -392,3 +404,12 @@ export class NetGame implements GameMode {
 }
 
 export { LinkSim };
+
+export interface RewardMsg {
+  guest: boolean;
+  gold: number;
+  xp: number;
+  level: number;
+  wave?: number;
+  drops?: Record<string, number>;
+}

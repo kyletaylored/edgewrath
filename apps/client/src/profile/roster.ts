@@ -26,6 +26,8 @@ export interface InvEntry {
   base: ItemId | ArmorWeight;
   tier: number;
   sellPrice?: number;
+  /** Mythic material (e.g. "dragonscale"). */
+  material?: string | null;
 }
 
 export interface GearState {
@@ -92,6 +94,7 @@ export function resolveGear(
     cls: c.cls,
     armor: a && a.kind === "armor" ? (a.base as ArmorWeight) : "none",
     armorTier: a?.tier ?? 0,
+    ...(a?.material === "dragonscale" ? { armorMythic: "dragonscale" as const } : {}),
     sets,
     tiers,
     trait: c.trait,
@@ -282,6 +285,7 @@ export class AccountRoster implements Roster {
       base: s.base as ItemId | ArmorWeight,
       tier: s.tier,
       sellPrice: s.sellPrice,
+      material: s.material ?? null,
     }));
   }
 

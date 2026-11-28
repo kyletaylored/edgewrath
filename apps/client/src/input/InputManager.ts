@@ -89,6 +89,8 @@ export class InputManager {
   private mouseDY = 0;
   /** Bits pressed since the last sample, so sub-tick taps are never lost. */
   private latched = 0;
+  /** Last 1–4 key pressed since the previous tick (quick taps must not be lost). */
+  private latchedSwap = 0;
   private prevHeld = 0;
   private pausePending = false;
   private virtual: VirtualInput = {};
@@ -124,6 +126,8 @@ export class InputManager {
     if (e.code === "Tab" || e.code === "Space") e.preventDefault();
     if (e.code === "Escape") this.pausePending = true;
     this.keys.add(e.code);
+    const digit = /^Digit([1-4])$/.exec(e.code);
+    if (digit && !e.repeat) this.latchedSwap = Number(digit[1]);
     this.setDevice("kbm");
   };
 
@@ -280,6 +284,13 @@ export class InputManager {
   }
 
   /** Buttons for one sim tick: currently held plus anything pressed since the last tick. */
+  /** Swap digit for one sim tick: held digit, or one tapped since the last tick. */
+  consumeTickSwap(held: number): number {
+    const s = held || this.latchedSwap;
+    this.latchedSwap = 0;
+    return s;
+  }
+
   consumeTickButtons(held: number): number {
     const b = held | this.latched;
     this.latched = 0;

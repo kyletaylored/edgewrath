@@ -1,5 +1,5 @@
-import { CLASSES, ITEMS, MATCH, RAGE, SORCERY } from "@edgewrath/content";
-import { type Fighter, handItem, hasContraption, type MatchState } from "@edgewrath/sim";
+import { BLESSINGS, CLASSES, ENEMIES, ITEMS, MATCH, RAGE, SORCERY } from "@edgewrath/content";
+import { type Fighter, type HordeState, handItem, hasContraption, type MatchState } from "@edgewrath/sim";
 import type { Device } from "../input/InputManager.js";
 import { prompt } from "../input/prompts.js";
 
@@ -61,6 +61,12 @@ export class Hud {
   private controls: HTMLDivElement;
   private status: HTMLDivElement;
   private reticle: HTMLDivElement;
+  private foeBox: HTMLDivElement;
+  private hordeMode = false;
+  private blessingBox: HTMLDivElement;
+  private blessingKey = "";
+  private blessed: HTMLDivElement;
+  private onPick: (n: number) => void = () => {};
   private device: Device = "kbm";
   private controlsKey = "";
   private announceText = "";
@@ -76,6 +82,7 @@ export class Hud {
     this.wins = [left, right];
 
     const foe = el("div", "hud-foe", root);
+    this.foeBox = foe;
     this.foeName = el("div", "name", foe);
     this.foeHp = new Bar(foe, "hp");
     this.foeResource = new Bar(foe, "res small");
@@ -98,6 +105,9 @@ export class Hud {
 
     this.controls = el("div", "hud-controls", root);
     this.reticle = el("div", "reticle", root);
+    this.blessingBox = el("div", "blessing-pick", root);
+    this.blessingBox.hidden = true;
+    this.blessed = el("div", "blessed", root);
     this.reticle.hidden = true;
   }
 
@@ -117,6 +127,47 @@ export class Hud {
     this.announcer.classList.remove("pop");
     void this.announcer.offsetWidth;
     this.announcer.classList.add("pop");
+  }
+
+  /** Horde mode: wave counter, enemies left, blessing choices (null = back to duel HUD). */
+  setHorde(h: HordeState | null, enemiesLeft: number, onPick: (n: number) => void): void {
+    this.hordeMode = !!h;
+    this.onPick = onPick;
+    if (!h) {
+      this.blessingBox.hidden = true;
+      this.blessed.textContent = "";
+      return;
+    }
+    const wave = `Wave ${h.wave}`;
+    if (this.timer.textContent !== wave) this.timer.textContent = wave;
+    this.timer.classList.toggle("countdown", h.phase !== "fighting");
+    const left = h.phase === "fighting" ? `☠ ${enemiesLeft}` : h.phase === "intro" ? `${Math.ceil(h.timer)}…` : "";
+    if (this.wins[0].textContent !== left) this.wins[0].textContent = left;
+    const right = h.chosen.length ? `✦ ${h.chosen.length}` : "";
+    if (this.wins[1].textContent !== right) this.wins[1].textContent = right;
+    const chips = h.chosen.map((b) => BLESSINGS[b].name).join(" · ");
+    if (this.blessed.textContent !== chips) this.blessed.textContent = chips;
+
+    if (h.phase === "blessing") {
+      const key = `${h.wave}:${h.choices.join(",")}`;
+      if (key !== this.blessingKey) {
+        this.blessingKey = key;
+        this.blessingBox.innerHTML = `<h3>Wave ${h.wave} cleared — choose a blessing</h3><div class="cards">${h.choices
+          .map(
+            (b, i) =>
+              `<button class="bcard" data-n="${i + 1}"><kbd>${i + 1}</kbd><b>${BLESSINGS[b].name}</b><span>${BLESSINGS[b].text}</span></button>`,
+          )
+          .join("")}</div><p class="btimer"></p>`;
+        for (const btn of this.blessingBox.querySelectorAll<HTMLButtonElement>(".bcard")) {
+          btn.addEventListener("click", () => this.onPick(Number(btn.dataset.n)));
+        }
+      }
+      const t = this.blessingBox.querySelector(".btimer");
+      if (t) t.textContent = `Press 1–3 (or D-pad) · auto-pick in ${Math.ceil(h.timer)} s`;
+      this.blessingBox.hidden = false;
+    } else {
+      this.blessingBox.hidden = true;
+    }
   }
 
   setReticle(pos: { x: number; y: number } | null): void {
@@ -178,8 +229,9 @@ export class Hud {
       this.ammo.hidden = true;
     }
 
+    this.foeBox.hidden = !foe;
     if (foe) {
-      const nm = `${CLASSES[foe.loadout.cls].name}${foe.stagger > 0 ? " — STAGGERED" : ""}`;
+      const nm = `${foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name}${foe.stagger > 0 ? " — STAGGERED" : ""}`;
       if (this.foeName.textContent !== nm) this.foeName.textContent = nm;
       this.foeHp.set(foe.hp, foe.maxHp, `${Math.ceil(foe.hp)}`, dt);
       this.foeResource.root.hidden = !showFoeResource;
@@ -189,16 +241,18 @@ export class Hud {
       }
     }
 
-    const t = Math.ceil(
-      match.phase === "fighting" ? match.timer : match.phase === "countdown" ? MATCH.roundTime : match.timer,
-    );
-    const tt = match.phase === "countdown" ? `${Math.ceil(match.timer)}` : `${t}`;
-    if (this.timer.textContent !== tt) this.timer.textContent = tt;
-    this.timer.classList.toggle("countdown", match.phase === "countdown");
-    for (const i of [0, 1] as const) {
-      const n = match.wins[i] ?? 0;
-      const html = `${"●".repeat(n)}${"○".repeat(Math.max(0, MATCH.roundsToWin - n))}`;
-      if (this.wins[i].textContent !== html) this.wins[i].textContent = html;
+    if (!this.hordeMode) {
+      const t = Math.ceil(
+        match.phase === "fighting" ? match.timer : match.phase === "countdown" ? MATCH.roundTime : match.timer,
+      );
+      const tt = match.phase === "countdown" ? `${Math.ceil(match.timer)}` : `${t}`;
+      if (this.timer.textContent !== tt) this.timer.textContent = tt;
+      this.timer.classList.toggle("countdown", match.phase === "countdown");
+      for (const i of [0, 1] as const) {
+        const n = match.wins[i] ?? 0;
+        const html = `${"●".repeat(n)}${"○".repeat(Math.max(0, MATCH.roundsToWin - n))}`;
+        if (this.wins[i].textContent !== html) this.wins[i].textContent = html;
+      }
     }
 
     if (this.announceText && performance.now() > this.announceUntil) {

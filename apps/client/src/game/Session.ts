@@ -1,5 +1,5 @@
 import { Color3, type Engine, Matrix, Vector3 } from "@babylonjs/core";
-import { CLASSES, ROUND_WIN_LINES, TAUNT_LINES, TICK_DT } from "@edgewrath/content";
+import { BLESSINGS, CLASSES, ENEMIES, ROUND_WIN_LINES, TAUNT_LINES, TICK_DT } from "@edgewrath/content";
 import {
   type ActionState,
   createFighter,
@@ -52,8 +52,16 @@ export class Session {
   readonly world: World;
   readonly rig: CameraRig;
   private fx: Fx;
-  views: FighterViewLike[] = [];
+  views: (FighterViewLike | undefined)[] = [];
+  private viewKeys: string[] = [];
+  private lastHordePhase = "";
   readonly assets: AssetCache;
+  private cdn: Promise<boolean>;
+
+  /** Start streaming skeleton models (call when a horde run is about to start). */
+  preloadHorde(): void {
+    void this.cdn.then((ok) => ok && this.assets.preloadHorde());
+  }
   private game: GameMode | null = null;
   private demo: { make: () => GameMode } | null = null;
   private preview: CharacterPreview | null = null;
@@ -83,8 +91,9 @@ export class Session {
     this.fx = new Fx(this.world.scene);
     this.assets = new AssetCache(this.world.scene);
     // KayKit models stream in when the /cdn tree exists; until then the procedural rig is used.
-    void cdnAvailable().then((ok) => {
+    this.cdn = cdnAvailable().then((ok) => {
       if (ok) this.assets.preloadPlayers();
+      return ok;
     });
     this.rig.update(0, { x: 0, z: -5, face: 0 }, null, 0, 0);
     engine.runRenderLoop(() => this.loop());
@@ -140,8 +149,10 @@ export class Session {
     this.demo = null;
     this.game?.dispose();
     this.game = null;
-    for (const v of this.views) v.dispose();
+    for (const v of this.views) v?.dispose();
     this.views = [];
+    this.viewKeys = [];
+    this.lastHordePhase = "";
     this.clearPreview();
     this.fx.dispose();
     this.popups.clear();
@@ -295,24 +306,27 @@ export class Session {
     return this.paused;
   }
 
+  /** One view per fighter slot; only slots whose look changed (or that respawned) are rebuilt. */
   private ensureViews(frame: RenderFrame): void {
-    const needsRebuild =
-      this.views.length !== frame.fighters.length ||
-      this.views.some((v, i) => {
-        const f = frame.fighters[i];
-        return (
-          !f ||
-          v.fighter.loadout.cls !== f.loadout.cls ||
-          v.fighter.loadout.armor !== f.loadout.armor ||
-          v.fighter.loadout.tint !== f.loadout.tint ||
-          v.kind !== preferredKind(this.assets, f.loadout)
-        );
-      });
-    if (!needsRebuild) return;
-    for (const v of this.views) v.dispose();
-    this.views = frame.fighters.map((f, i) =>
-      makeFighterView(this.world.scene, this.world.shadows, f, tintOf(f.loadout, i), this.assets),
-    );
+    const n = frame.fighters.length;
+    for (let i = 0; i < Math.max(n, this.views.length); i++) {
+      const f = frame.fighters[i];
+      const want = f && f.active !== false;
+      const l = f?.loadout;
+      const key =
+        want && l
+          ? `${l.cls}:${l.armor}:${l.tint ?? i}:${l.enemy ?? ""}:${l.armorMythic ?? ""}:${f.spawn ?? 0}:${preferredKind(this.assets, l)}`
+          : "";
+      if (key === this.viewKeys[i]) continue;
+      this.views[i]?.dispose();
+      this.views[i] =
+        want && f
+          ? makeFighterView(this.world.scene, this.world.shadows, f, tintOf(f.loadout, i), this.assets)
+          : undefined;
+      this.viewKeys[i] = key;
+    }
+    this.views.length = n;
+    this.viewKeys.length = n;
   }
 
   private project(x: number, y: number, z: number): { x: number; y: number } | null {
@@ -355,7 +369,7 @@ export class Session {
           moveY: demo ? 0 : snap.moveY,
           cameraYaw: this.rig.yaw,
           buttons,
-          swap: demo ? 0 : snap.swap,
+          swap: demo ? 0 : this.input.consumeTickSwap(snap.swap),
         });
         game.tick(input);
       }
@@ -376,10 +390,11 @@ export class Session {
     }
     if (frame && game) {
       this.ensureViews(frame);
-      for (const v of this.views) {
-        const f = frame.fighters[v.fighter.id];
-        const pose = frame.poses[v.fighter.id];
-        if (f && pose) v.update(dt, f, pose);
+      for (let i = 0; i < this.views.length; i++) {
+        const v = this.views[i];
+        const f = frame.fighters[i];
+        const pose = frame.poses[i];
+        if (v && f && pose) v.update(dt, f, pose);
       }
       this.fx.syncProjectiles(frame.projectiles);
       this.fx.syncBeams(frame.fighters, frame.poses);
@@ -389,8 +404,9 @@ export class Session {
         this.cinematic(dt, frame);
         if (frame.match.phase === "matchEnd" && this.demo) {
           const make = this.demo.make;
-          for (const v of this.views) v.dispose();
+          for (const v of this.views) v?.dispose();
           this.views = [];
+          this.viewKeys = [];
           game.dispose();
           this.fx.dispose();
           this.begin(make());
@@ -398,10 +414,17 @@ export class Session {
       } else {
         const me = frame.fighters[frame.localId];
         const myPose = frame.poses[frame.localId];
-        const foe = frame.fighters.find((f) => f.id !== frame.localId);
-        const foePose = foe ? frame.poses[foe.id] : undefined;
+        const h = frame.horde;
+        // Horde: the foe bar tracks the boss (if any); duels: the opponent.
+        const foe = h
+          ? h.bossId >= 0
+            ? frame.fighters[h.bossId]
+            : undefined
+          : frame.fighters.find((f) => f.id !== frame.localId);
+        if (h) this.hordeHud(frame);
         if (me && myPose) {
-          const locked = me.lockTarget >= 0 && foePose ? foePose : null;
+          const lockedFighter = me.lockTarget >= 0 ? frame.fighters[me.lockTarget] : undefined;
+          const locked = lockedFighter && lockedFighter.hp > 0 ? (frame.poses[me.lockTarget] ?? null) : null;
           this.rig.update(dt, myPose, locked, this.paused ? 0 : snap.lookX, this.paused ? 0 : snap.lookY);
           // Loudmouth's flaw: the opponent sees your resource meter.
           this.hud.update(dt, me, foe, frame.match, game.showFoeResource || foe?.loadout.trait === "loudmouth");
@@ -420,8 +443,30 @@ export class Session {
     this.world.scene.render();
   }
 
+  private hordeHud(frame: RenderFrame): void {
+    const h = frame.horde;
+    if (!h) return;
+    if (h.phase !== this.lastHordePhase) {
+      this.lastHordePhase = h.phase;
+      if (h.phase === "blessing" && document.pointerLockElement) document.exitPointerLock();
+    }
+    const alive = frame.fighters.filter((f) => f.team === 1 && f.active && f.hp > 0).length;
+    this.hud.setHorde(h, alive + h.toSpawn, (n) => {
+      this.input.setVirtual({ swap: n });
+      window.setTimeout(() => this.input.clearVirtual(), 150);
+    });
+  }
+
   private phaseAnnouncements(frame: RenderFrame): void {
     const m = frame.match;
+    if (frame.horde) {
+      if (m.phase === "matchEnd" && !this.matchEndFired) {
+        this.matchEndFired = true;
+        this.hud.announce(`The horde wins. You reached wave ${frame.horde.wave}.`, 3);
+        window.setTimeout(() => this.callbacks.onMatchEnd(1, frame.localId), 1800);
+      }
+      return;
+    }
     const key = `${m.phase}:${m.round}`;
     if (key === this.lastPhase) return;
     this.lastPhase = key;
@@ -467,6 +512,27 @@ export class Session {
         const p = this.poseOf(frame, e.target);
         const pos = p ? this.project(p.x, 2.4, p.z) : null;
         if (pos) this.popups.parry(pos.x, pos.y);
+        break;
+      }
+      case "waveStart": {
+        const boss = e.boss ? ENEMIES[e.boss].name : null;
+        this.hud.announce(boss ? `Wave ${e.wave} — ${boss}!` : `Wave ${e.wave}`, 2);
+        if (e.boss) this.rig.addShake(0.25);
+        break;
+      }
+      case "waveCleared":
+        this.hud.announce(`Wave ${e.wave} cleared!`, 1.6);
+        break;
+      case "blessing":
+        this.hud.announce(`Blessed: ${BLESSINGS[e.id].name}`, 1.6);
+        break;
+      case "drop":
+        this.hud.announce(`+${e.count} ${e.material === "dragonscale" ? "Dragonscale" : e.material}!`, 2.2);
+        break;
+      case "heal": {
+        const p = this.poseOf(frame, e.fighter);
+        const pos = p ? this.project(p.x, 2.4, p.z) : null;
+        if (pos && e.amount >= 1) this.popups.text(pos.x, pos.y, `+${Math.round(e.amount)} HP`, "heal");
         break;
       }
       case "taunt": {

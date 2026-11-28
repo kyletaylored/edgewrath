@@ -1,4 +1,4 @@
-import type { Fighter, InputFrame, MatchState, Projectile, SimEvent } from "@edgewrath/sim";
+import type { Fighter, HordeState, InputFrame, MatchState, Projectile, SimEvent } from "@edgewrath/sim";
 import type { Pose } from "../render/CameraRig.js";
 
 export interface RenderFrame {
@@ -9,6 +9,8 @@ export interface RenderFrame {
   poses: Pose[];
   projectiles: Pick<Projectile, "id" | "x" | "z">[];
   match: MatchState;
+  /** Horde runs only. */
+  horde?: HordeState;
 }
 
 /** A playable match: offline vs AI, or networked. */

@@ -32,6 +32,11 @@ const ITEM_MODEL_FOR: Partial<Record<ItemId, ItemModelKey>> = {
   greataxe: "greataxe",
   shield: "shield",
   staff: "staff",
+  boneBlade: "skeletonBlade",
+  boneBow: "skeletonCrossbow",
+  goblinClub: "skeletonAxe",
+  bossCleaver: "skeletonAxe",
+  boneStaff: "skeletonStaff",
 };
 
 /** Height the KayKit rigs are scaled to (meters). */
@@ -124,15 +129,19 @@ export class KayKitFighterView implements FighterViewLike {
   /** Team color on capes/hats; armor weight as a material swap on the body (PRD §3.4 shared meshes). */
   private applyLook(): void {
     const armor = this.fighter.loadout.armor;
-    const key = `${armor}:${this.fighter.loadout.tint ?? -1}:${this.fighter.loadout.armorTier ?? 0}`;
+    const mythic = this.fighter.loadout.armorMythic;
+    const key = `${armor}:${this.fighter.loadout.tint ?? -1}:${this.fighter.loadout.armorTier ?? 0}:${mythic ?? ""}`;
     if (key === this.armorKey) return;
     this.armorKey = key;
     const steel = new Color3(0.72, 0.76, 0.82);
     const knit = new Color3(0.9, 0.78, 0.55);
+    const scale = new Color3(0.75, 0.22, 0.18); // Dragonscale
     for (const mat of this.materials) {
-      mat.albedoColor = this.opts.bodyTint ?? (armor === "heavy" ? steel : armor === "medium" ? knit : Color3.White());
-      mat.metallic = armor === "heavy" ? 0.6 : 0;
-      mat.roughness = armor === "heavy" ? 0.35 : 0.85;
+      mat.albedoColor =
+        this.opts.bodyTint ??
+        (mythic && armor !== "none" ? scale : armor === "heavy" ? steel : armor === "medium" ? knit : Color3.White());
+      mat.metallic = mythic ? 0.45 : armor === "heavy" ? 0.6 : 0;
+      mat.roughness = mythic ? 0.4 : armor === "heavy" ? 0.35 : 0.85;
     }
     for (const m of this.accentMeshes) {
       const mat = m.material;

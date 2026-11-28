@@ -12,8 +12,15 @@ const login = await fetch(`${base}/api/auth/dev`, {
 });
 const cookie = login.headers.get("set-cookie").split(";")[0];
 const api = (p, init = {}) =>
-  fetch(`${base}${p}`, { ...init, headers: { "Content-Type": "application/json", Cookie: cookie } }).then((r) => r.json());
-const ch = (await api("/api/characters", { method: "POST", body: JSON.stringify({ name: "Hordey", cls: "barbarian", trait: "gymRat", armor: "light" }) })).character;
+  fetch(`${base}${p}`, { ...init, headers: { "Content-Type": "application/json", Cookie: cookie } }).then((r) =>
+    r.json(),
+  );
+const ch = (
+  await api("/api/characters", {
+    method: "POST",
+    body: JSON.stringify({ name: "Hordey", cls: "barbarian", trait: "gymRat", armor: "light" }),
+  })
+).character;
 const before = await api("/api/me");
 log("character", ch.id, "gold", before.wallet.gold);
 
@@ -25,7 +32,9 @@ let maxFighters = 0;
 let lastWave = 0;
 const msgs = [];
 let boss = null;
-sock.addEventListener("open", () => sock.send(JSON.stringify({ t: "hello", v: 1, loadout: ch.resolved, characterId: ch.id, startWave })));
+sock.addEventListener("open", () =>
+  sock.send(JSON.stringify({ t: "hello", v: 1, loadout: ch.resolved, characterId: ch.id, startWave })),
+);
 sock.addEventListener("message", (e) => {
   const m = JSON.parse(e.data);
   if (m.t === "snap") {
@@ -38,13 +47,27 @@ sock.addEventListener("message", (e) => {
   }
   msgs.push(m);
 });
-const pump = setInterval(() => sock.readyState === 1 && sock.send(JSON.stringify({ t: "input", frames: [{ seq: ++seq, mx: 0, my: 0, yaw: 0, buttons: 0, swap: 0 }] })), 33);
+const pump = setInterval(
+  () =>
+    sock.readyState === 1 &&
+    sock.send(JSON.stringify({ t: "input", frames: [{ seq: ++seq, mx: 0, my: 0, yaw: 0, buttons: 0, swap: 0 }] })),
+  33,
+);
 const deadline = Date.now() + 120_000;
 while (!msgs.some((m) => m.t === "rewards") && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
 clearInterval(pump);
 log("snaps", snaps, "max fighters", maxFighters, "wave", lastWave, "boss seen", boss);
 log("messages", JSON.stringify(msgs.filter((m) => m.t !== "pong")));
 const after = await api("/api/me");
-log("gold", before.wallet.gold, "→", after.wallet.gold, "level", after.characters[0].level, "materials", JSON.stringify(after.wallet.materials));
+log(
+  "gold",
+  before.wallet.gold,
+  "→",
+  after.wallet.gold,
+  "level",
+  after.characters[0].level,
+  "materials",
+  JSON.stringify(after.wallet.materials),
+);
 sock.close();
 process.exit(0);

@@ -79,6 +79,13 @@ export class AssetCache {
     });
   }
 
+  preloadHorde(): void {
+    for (const k of ["skeletonMinion", "skeletonWarrior", "skeletonRogue", "skeletonMage"] as const)
+      this.load(MODELS[k]);
+    for (const k of ["skeletonBlade", "skeletonAxe", "skeletonCrossbow", "skeletonStaff"] as const)
+      this.load(ITEM_MODELS[k]);
+  }
+
   preloadPlayers(): void {
     this.load(MODELS.barbarian);
     this.load(MODELS.sorcerer);

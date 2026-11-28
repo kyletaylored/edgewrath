@@ -50,7 +50,8 @@ export type MatchSetup =
   | { mode: "duel"; opponent: ClassId; foeArmor: ArmorChoice; ai: AiMode }
   | { mode: "training"; opponent: ClassId }
   | { mode: "room"; room: string }
-  | { mode: "quick" };
+  | { mode: "quick" }
+  | { mode: "horde"; startWave: number };
 
 export interface FlowDeps {
   root: HTMLElement;
@@ -102,10 +103,13 @@ const MODES: { id: ModeId; title: string; tag: string; text: string; bullets: st
   {
     id: "horde",
     title: "Horde",
-    tag: "PvE · Coming in M4",
-    text: "Waves of skeletons, a goblin with a crown, and eventually a dragon. Not yet. Soon. Probably.",
-    bullets: ["Escalating waves, boss every 5th", "Pick 1 of 3 silly blessings", "Mythic material drops"],
-    locked: "Coming soon",
+    tag: "PvE · Solo waves",
+    text: "Waves of skeletons, a goblin with a crown, and eventually a dragon. Survive as long as you can; every wave pays.",
+    bullets: [
+      "3 + 2n enemies per wave, a boss every 5th",
+      "Pick 1 of 3 silly blessings between waves",
+      "10 gold + 20 XP per wave reached; bosses drop gems and Dragonscale",
+    ],
   },
 ];
 
@@ -146,6 +150,19 @@ const SHOPKEEPER = {
 
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)] as T;
 
+const SMITH = {
+  greet: [
+    "Bring me dragon bits and a mountain of gold. I'll bring the hammering.",
+    "Everything I make is mythic. The prices especially.",
+    "Mind the anvil. It bites. Long story.",
+  ],
+  done: [
+    "Behold! Still warm. Don't lick it.",
+    "Another masterpiece. I should start signing these.",
+    "Wear it with pride. And oven mitts.",
+  ],
+};
+const MYTHIC_LABEL = `<span class="tier t4">Dragonscale</span>`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 type Slot = { kind: "armor" } | { kind: "hand"; set: number; hand: 0 | 1 };
@@ -390,6 +407,7 @@ export class Flow {
           <button id="mm-new" class="big ${last ? "" : "primary"}" ${count >= MAX_SLOTS ? "disabled" : ""}><span>New Character</span><small>${count >= MAX_SLOTS ? "All 5 slots are full" : "Create a fighter from scratch"}</small></button>
           <button id="mm-load" class="big" ${count === 0 ? "disabled" : ""}><span>Load Character</span><small>${count} / ${MAX_SLOTS} slots used${signedIn ? " · saved to your account" : " · saved in this browser"}</small></button>
           <button id="mm-shop" class="big" ${signedIn ? "" : "disabled"}><span>Shop & Stash</span><small>${signedIn ? `${this.deps.account.me?.wallet.gold ?? 0} gold to spend` : "Sign in to buy and sell gear"}</small></button>
+          <button id="mm-smith" class="big" ${signedIn ? "" : "disabled"}><span>Blacksmith</span><small>${signedIn ? "Forge mythic gear from boss drops" : "Sign in to craft"}</small></button>
           <button id="mm-controls" class="big"><span>Controls</span><small>Mouse/keyboard & gamepad</small></button>
         </nav>
       </div>
@@ -401,6 +419,7 @@ export class Flow {
     this.on("#mm-load", "click", () => this.load());
     this.on("#mm-shop", "click", () => void this.shop(() => this.mainMenu()));
     this.on("#mm-controls", "click", () => this.controls());
+    this.on("#mm-smith", "click", () => void this.blacksmith(() => this.mainMenu()));
     this.nav?.focusFirst(".main-menu button:not([disabled])");
   }
 
@@ -712,7 +731,7 @@ export class Flow {
             (
               e,
             ) => `<button class="inv ${gear.armor === e.key ? "worn" : ""}" data-key="${esc(e.key)}" data-armor="${esc(e.key)}">
-            <i>${ARMOR_ICON[e.base as ArmorChoice]}</i><span>${tierLabel(e.tier)} ${cap(e.base)} armor<small>${
+            <i>${ARMOR_ICON[e.base as ArmorChoice]}</i><span>${e.material === "dragonscale" ? MYTHIC_LABEL : tierLabel(e.tier)} ${cap(e.base)} armor<small>${
               armorAvail.includes(e.base as ArmorChoice) ? "proficient" : "<em class=bad>not proficient</em>"
             }</small></span></button>`,
           )
@@ -736,7 +755,9 @@ export class Flow {
         <section class="panel equip-panel">
           <header><h2>Equipment</h2></header>
           <button class="gslot armor ${armorSel ? "selected" : ""}" data-key="slot-armor" data-slot="armor"><em>Armor</em><i>${ARMOR_ICON[loadout.armor]}</i><span>${
-            armorEntry ? `${tierLabel(armorEntry.tier)} ${cap(armorEntry.base)} armor` : "Birthday Suit"
+            armorEntry
+              ? `${armorEntry.material === "dragonscale" ? MYTHIC_LABEL : tierLabel(armorEntry.tier)} ${cap(armorEntry.base)} armor`
+              : "Birthday Suit"
           }</span></button>
           <div class="set-tabs">${gear.sets
             .map((s, i) => {
@@ -957,6 +978,90 @@ export class Flow {
     render();
   }
 
+  // ------------------------------------------------------------ blacksmith
+
+  async blacksmith(back: () => void): Promise<void> {
+    const account = this.deps.account;
+    if (!account.me) {
+      this.mainMenu("Sign in to use the blacksmith.");
+      return;
+    }
+    let info: Awaited<ReturnType<typeof api.blacksmith>>;
+    try {
+      info = await api.blacksmith();
+    } catch (e) {
+      this.mainMenu(`The forge is cold: ${(e as Error).message}`);
+      return;
+    }
+    const who = this.roster.last();
+    let weight: ArmorWeight = "light";
+    let quip = pick(SMITH.greet);
+    const render = () => {
+      const me = account.me;
+      if (!me) return this.mainMenu();
+      const mats = me.wallet.materials;
+      const r = info.recipes[0];
+      const scales = mats.dragonscale ?? 0;
+      const canCraft = !!r && scales >= r.cost.dragonscale && me.wallet.gold >= r.cost.gold;
+      const base = who ? this.loadoutOf(who) : baseLoadout("barbarian", "light");
+      this.character({ ...base, armor: weight, armorTier: 3, armorMythic: "dragonscale" }, 0, "right");
+      this.mount(
+        "shop panel-left",
+        `<section class="panel">
+          <header><h2>${esc(info.name)}</h2><p>${esc(info.title)} · You have <b class="gold">🪙 ${me.wallet.gold}</b></p></header>
+          <p class="quip-line">“${esc(quip)}”</p>
+          <h4>Materials</h4>
+          <div class="mats">${["dragonscale", "ruby", "sapphire", "onyx"]
+            .map(
+              (m) =>
+                `<span class="mat ${m}"><b>${mats[m] ?? 0}</b> ${m === "dragonscale" ? "Dragonscale" : cap(m)}</span>`,
+            )
+            .join("")}</div>
+          ${
+            r
+              ? `<h4>Recipe: ${esc(r.name)} armor</h4>
+          <div class="itemcard"><h3>${esc(r.name)} armor</h3>
+            <div class="tags">${MYTHIC_LABEL}<span>Mythic</span><span>3 gem sockets</span></div>
+            <p class="flavor">Scales from a dragon you personally inconvenienced. Halves your armor weight's speed and stamina penalties.</p>
+            <table><tr><th>Cost</th><td>${r.cost.dragonscale} Dragonscale + ${r.cost.gold} gold</td></tr>
+            <tr><th>Set bonus</th><td>${esc(r.bonus)}</td></tr></table></div>
+          <h4>Weight</h4>
+          <div class="chip-row">${(["light", "medium", "heavy"] as const)
+            .map(
+              (w) =>
+                `<button class="chip ${w === weight ? "selected" : ""}" data-w="${w}">${ARMOR_ICON[w]} ${w}</button>`,
+            )
+            .join("")}</div>
+          <div class="detail">${armorCardHtml(weight, who?.cls ?? "barbarian", 3)}</div>`
+              : ""
+          }
+          <div class="actions"><button id="bs-back">Back</button><button id="bs-craft" class="primary" ${canCraft ? "" : "disabled"}>${
+            canCraft ? "Forge it!" : `Need ${r?.cost.dragonscale ?? 10} Dragonscale + ${r?.cost.gold ?? 2000} gold`
+          }</button></div>
+        </section>`,
+        { onBack: back },
+      );
+      this.on(".chip[data-w]", "click", (_e, el) => {
+        weight = el.dataset.w as ArmorWeight;
+        render();
+      });
+      this.on("#bs-back", "click", back);
+      this.on("#bs-craft", "click", async () => {
+        try {
+          await api.craft("dragonscale", weight);
+          await account.refresh();
+          quip = pick(SMITH.done);
+          this.toast(`Forged Dragonscale ${weight} armor — it's in your stash`);
+        } catch (e) {
+          quip = (e as Error).message;
+        }
+        render();
+      });
+      this.nav?.focusFirst(".chip.selected");
+    };
+    render();
+  }
+
   // ------------------------------------------------------------ mode wizard
 
   wizard(profile: CharacterView, step: 1 | 2 | 3 = 1, state?: Partial<WizardState>): void {
@@ -967,6 +1072,7 @@ export class Flow {
       foeArmor: "light",
       ai: "sparring",
       room: randomRoom(),
+      startWave: 1,
       ...state,
     };
     const signedIn = this.roster.mode === "account";
@@ -975,6 +1081,14 @@ export class Flow {
     const preview = (mode: ModeId) => {
       if (mode === "duel") this.demo(`duel:${st.opponent}:${st.foeArmor}:${st.ai}`, me, foe(), "sparring", st.ai);
       else if (mode === "training") this.demo(`train:${st.opponent}`, me, foe(), "brawler", "dummy");
+      else if (mode === "horde")
+        this.demo(
+          "horde",
+          me,
+          { cls: "barbarian", armor: "none", sets: [[null, "goblinClub"]], enemy: "goblinBrute" },
+          "brawler",
+          "sparring",
+        );
       else if (mode === "room" || mode === "quick")
         this.demo("online", me, { ...foe(), cls: profile.cls }, "brawler", "brawler");
     };
@@ -1016,8 +1130,9 @@ export class Flow {
         preview(id);
       };
       const choose = (id: ModeId) => {
-        if (id === "horde") return;
-        go(id === "quick" ? 3 : 2, { mode: id });
+        if (id === "horde") this.deps.session.preloadHorde();
+        const skipSetup = id === "quick" || (id === "horde" && !this.deps.account.config.devLogin);
+        go(skipSetup ? 3 : 2, { mode: id });
       };
       this.on(".mode", "focus", (_e, el) => show(el.dataset.mode as ModeId));
       this.on(".mode", "mouseenter", (_e, el) => show(el.dataset.mode as ModeId));
@@ -1054,6 +1169,10 @@ export class Flow {
               `<button class="diff ${l.id === st.ai ? "selected" : ""}" data-ai="${l.id}"><b>${l.name}</b><small>${l.text}</small></button>`,
           ).join("")}</div>`;
         }
+      } else if (st.mode === "horde") {
+        body = `<h4>Start at wave <small>(dev only — the server ignores this outside dev)</small></h4>
+          <div class="room-row"><input id="wz-wave" type="text" inputmode="numeric" maxlength="3" value="${st.startWave}" /></div>
+          <p class="small">Wave 5: Giant Skeleton · 10: Goblin King · 15: Bone Sorcerer · 20: the Dragon (drops Dragonscale).</p>`;
       } else if (st.mode === "room") {
         body = `<h4>Room code</h4><p class="small">Both players type the same code. Share it however you like — shouting works.</p>
           <div class="room-row"><input id="wz-room" type="text" maxlength="24" value="${esc(st.room)}" spellcheck="false" /><button id="wz-reroll" title="New code">🎲</button></div>`;
@@ -1089,6 +1208,10 @@ export class Flow {
         st.ai = el.dataset.ai as AiMode;
         sync();
       });
+      const waveInput = this.root.querySelector<HTMLInputElement>("#wz-wave");
+      waveInput?.addEventListener("input", () => {
+        st.startWave = Math.max(1, Math.min(200, Number(waveInput.value.replace(/\D/g, "")) || 1));
+      });
       const room = this.root.querySelector<HTMLInputElement>("#wz-room");
       room?.addEventListener("input", () => {
         st.room = room.value.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -1121,13 +1244,19 @@ export class Flow {
           ? `vs a ${CLASSES[st.opponent].name} training dummy`
           : st.mode === "room"
             ? `Room code <code>${esc(st.room)}</code> — waiting for whoever else types it`
-            : "Matchmaker: first available opponent";
+            : st.mode === "horde"
+              ? `The horde${st.startWave > 1 ? ` (starting at wave ${st.startWave})` : ""} — solo, until you drop`
+              : "Matchmaker: first available opponent";
     const stakes =
-      st.mode === "room" || st.mode === "quick"
+      st.mode === "horde"
         ? signedIn
-          ? "Stakes: win 50 gold + 100 XP · loss 20 gold + 40 XP · +2 per parry · +10 per flawless round"
-          : "Stakes: none (guest). Sign in to earn gold and XP."
-        : "Stakes: pride only (offline).";
+          ? "Stakes: 10 gold + 20 XP per wave reached, plus boss drops (gems, Dragonscale). Paid by the server."
+          : "Stakes: none offline. Sign in or play as a guest online to earn rewards."
+        : st.mode === "room" || st.mode === "quick"
+          ? signedIn
+            ? "Stakes: win 50 gold + 100 XP · loss 20 gold + 40 XP · +2 per parry · +10 per flawless round"
+            : "Stakes: none (guest). Sign in to earn gold and XP."
+          : "Stakes: pride only (offline).";
     const d = this.deps.input.device;
     this.mount(
       "wizard",
@@ -1155,7 +1284,9 @@ export class Flow {
             ? { mode: "training", opponent: st.opponent }
             : st.mode === "room"
               ? { mode: "room", room: st.room }
-              : { mode: "quick" };
+              : st.mode === "horde"
+                ? { mode: "horde", startWave: st.startWave }
+                : { mode: "quick" };
       this.hide();
       this.deps.play(profile, setup);
     });
@@ -1169,6 +1300,7 @@ interface WizardState {
   foeArmor: ArmorChoice;
   ai: AiMode;
   room: string;
+  startWave: number;
 }
 
 function randomRoom(): string {

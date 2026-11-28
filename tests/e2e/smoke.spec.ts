@@ -134,3 +134,45 @@ test("frame rate (informational)", async ({ page }) => {
   console.log(`measured fps: ${fps.toFixed(1)}`);
   if (process.env.PERF) expect(fps).toBeGreaterThan(55);
 });
+
+test("offline horde run spawns a boss wave and the 1–3 keys pick a blessing", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?autostart=horde&wave=5");
+  type H = {
+    __edgewrath: {
+      state(): {
+        horde: { phase: string; wave: number; bossId: number; chosen: string[]; toSpawn: number };
+        fighters: { team: number; hp: number; maxHp: number; loadout: { enemy?: string } }[];
+      } | null;
+    };
+  };
+  await page.waitForFunction(() => (window as unknown as H).__edgewrath.state()?.horde.phase === "fighting", null, {
+    timeout: 20_000,
+  });
+  const boss = await page.evaluate(() => {
+    const s = (window as unknown as H).__edgewrath.state();
+    return s ? s.fighters[s.horde.bossId]?.loadout.enemy : null;
+  });
+  expect(boss).toBe("giantSkeleton");
+  await expect(page.locator(".hud-top .timer")).toHaveText("Wave 5");
+  // Test hook: clear the wave.
+  await page.waitForFunction(
+    () => {
+      const s = (window as unknown as H).__edgewrath.state();
+      if (!s) return false;
+      for (const f of s.fighters) if (f.team === 1) f.hp = 0;
+      s.horde.toSpawn = 0;
+      const p = s.fighters[0];
+      if (p) p.hp = p.maxHp;
+      return s.horde.phase === "blessing";
+    },
+    null,
+    { timeout: 15_000, polling: 100 },
+  );
+  await expect(page.locator(".blessing-pick .bcard")).toHaveCount(3);
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => (window as unknown as H).__edgewrath.state()?.horde.wave === 6, null, {
+    timeout: 5_000,
+  });
+  expect(errors).toEqual([]);
+});

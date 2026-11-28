@@ -29,6 +29,7 @@ export interface StashItem {
   kind: "item" | "armor";
   base: string;
   tier: number;
+  material?: string | null;
   sellPrice: number;
 }
 
@@ -95,6 +96,18 @@ export const api = {
   shop: () => call<ShopListing>("/api/shop"),
   buy: (sku: string) =>
     call<{ item: StashItem; wallet: Me["wallet"] }>("/api/shop/buy", { method: "POST", body: JSON.stringify({ sku }) }),
+  blacksmith: () =>
+    call<{
+      name: string;
+      title: string;
+      recipes: { id: string; name: string; cost: { dragonscale: number; gold: number }; bonus: string }[];
+      wallet: Me["wallet"];
+    }>("/api/blacksmith"),
+  craft: (recipe: string, weight: string) =>
+    call<{ item: StashItem; wallet: Me["wallet"] }>("/api/blacksmith/craft", {
+      method: "POST",
+      body: JSON.stringify({ recipe, weight }),
+    }),
   sell: (id: string) =>
     call<{ gold: number; wallet: Me["wallet"] }>(`/api/stash/${id}/sell`, { method: "POST", body: "{}" }),
 };
