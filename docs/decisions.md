@@ -208,6 +208,38 @@ in-game debug overlay.
   goblin and dragon models will replace them later (CREDITS.md). The Big Head Mode visual isn't implemented on
   KayKit rigs yet (its +20% damage is).
 
+## M5: classes, skills and ranked
+
+- **D-070** Bard, Paladin and Rogue run on the same one-ability button as the M1 classes, with tap/hold split by
+  the sim (`abilityHold`). Bard: hits within ±100 ms of a 120 BPM beat (`tick × TICK_DT`, so the server and
+  every client share the clock) build Inspiration (max 5). A tap spends 2 on Mockery (12 m, interrupts); a hold
+  spends 3 on Anthem (+20% damage for 6 s). Paladin: a tap arms or disarms Smite (3 charges, +15 flat damage on
+  the next hit); a hold casts Lay on Hands (25 HP, once per round). It also has a passive 3 m aura with −10%
+  damage taken. Rogue: Sneak Attack ×1.5 from behind or within 1 s of a dodge or parry; poison stacks (6 damage
+  over 3 s); Smoke Bomb (12 s cooldown) blocks enemy lock-on within 8 m for 2 s.
+- **D-071** Skill trees live in `packages/content/src/skills.ts`: 3 branches × 8 nodes per class, taken in
+  order. Node k unlocks at level 1 + 2k; the keystone (node 7) unlocks at level 15. That gives 15 keystones
+  that change behaviour (e.g. Berserker, Glass Arcanist, Metronome, Radiant Smite, Shadowstep); the other nodes
+  are numeric mods. `validateSkills` is shared by the client, the API and the sim.
+- **D-072** Casual skills give one point per level (cap 20) and can only be added to. Removing them needs a respec,
+  which costs 50 × level gold, charged in one atomic D1 batch. Ranked skills are a separate list per character,
+  with a flat 20-point budget over nodes unlocked by level, re-allocated for free. Offline guests (no server)
+  get a free 20-point casual sandbox.
+- **D-073** Ranked normalization: the MatchRoom resolves a ranked loadout with `ranked: true`. Every weapon and
+  armor piece fights at Steel (tier 1), the ranked skill list is used, and traits and mythic set bonuses still
+  apply. A ranked match needs a signed-in account (guests count) and a character.
+- **D-074** Ratings are Glicko-2 (`packages/db/src/glicko.ts`; τ 0.5, start 1500/350), updated once per match by
+  `recordMatch` (idempotent on match id). Per-class W/L goes into `class_stats`. Casual matches never touch
+  rating.
+- **D-075** The Matchmaker DO keeps one queue per mode. Ranked pairs by rating within ±100, widening by 50
+  every 10 s. Casual pairs by character Gear Score within ±0.5, widening by 0.5 every 10 s. Pair score is
+  diff/window + distance_km/5000 (Cloudflare `cf` lat/lon), so nearer players win ties. The room is created
+  with a `locationHint` nearest the pair and the mode as props. An alarm re-pairs every 2 s
+  while anyone waits. Verified on dev with `scripts/smoke-ranked.mjs` (1662/1338 after one match).
+- **D-076** Art: Paladin = KayKit Knight, Rogue = Rogue, Bard = Rogue_Hooded with a procedural lute (KayKit
+  has no instrument). Built-in knife and throwable props on the rogue rigs are hidden in favour of
+  stash-driven items.
+
 ## M1 acceptance status
 
 | Criterion                                                                                     | Status                                                                                                                                         |

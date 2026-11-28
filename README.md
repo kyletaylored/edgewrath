@@ -8,7 +8,10 @@ authoritative realtime server runs on Cloudflare Durable Objects. See [`prd.md`]
 and economy) is built: D1 schema, dev login plus Discord OAuth (waiting on app credentials), 5 character slots with
 traits, stash-backed loadouts, a shop with daily rotation and sell-back, and server-paid casual PvP rewards. Guest
 accounts need no sign-in. M4 (Horde) is built: waves, bosses, blessings, boss drops, the `HordeRun` Durable Object,
-and Dragonscale crafting at the blacksmith. Characters and enemies use the KayKit CC0 models.
+and Dragonscale crafting at the blacksmith. M5 is built: Bard, Paladin and Rogue are playable, all five classes
+have 3-branch skill trees with respec, and Quick Match offers a casual queue (by Gear Score) and a ranked queue
+(Glicko-2, Steel-normalized gear, 20-point skill budget), both region-aware. Characters and enemies use the
+KayKit CC0 models. Discord sign-in is still waiting on app credentials.
 
 ## Layout
 
@@ -67,7 +70,7 @@ overlay.
 | Move / camera                    | WASD / mouse   | Left / right stick |
 | Left / right hand (tap, hold)    | LMB / RMB      | LT / RT            |
 | Block (early = parry)            | Q              | LB                 |
-| Class ability (Rage / metamagic) | E              | RB                 |
+| Class ability (tap / hold)       | E              | RB                 |
 | Dodge                            | Space          | B / ○              |
 | Lock-on                          | Tab / MMB      | R3                 |
 | Item set 1–4                     | 1–4            | D-pad              |
