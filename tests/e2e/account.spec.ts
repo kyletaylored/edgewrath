@@ -58,12 +58,12 @@ test("dev login → create character with trait → stash gear → shop buy/sell
   await page.click("#mm-shop");
   await expect(page.locator(".flow.shop")).toBeVisible();
   await page.click('.shopitem[data-sku="item:greataxe:0"]');
-  await expect(page.locator(".flow.shop header")).toContainText("60");
+  await expect(page.locator(".flow.shop header.with-score .score")).toContainText("60");
   await page.click(".tab[data-tab=sell]");
   const axe = page.locator(".shopitem[data-sell]", { hasText: "Overcompensator" });
   await axe.click();
   await axe.click();
-  await expect(page.locator(".flow.shop header")).toContainText("80");
+  await expect(page.locator(".flow.shop header.with-score .score")).toContainText("80");
 
   // Server state agrees.
   const me = await page.evaluate(() => fetch("/api/me").then((r) => r.json()));
