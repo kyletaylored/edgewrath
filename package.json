@@ -1,5 +1,6 @@
 {
   "name": "edgewrath",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.23.0",
@@ -20,7 +21,8 @@
     "verify": "pnpm typecheck && pnpm lint && pnpm test",
     "test:e2e": "playwright test",
     "deploy:dev": "pnpm build && pnpm --filter @edgewrath/realtime run deploy:dev",
-    "deploy:production": "pnpm build && pnpm --filter @edgewrath/realtime run deploy:production"
+    "release": "node scripts/release.mjs",
+    "deploy:production": "node scripts/release.mjs --check && pnpm build && pnpm --filter @edgewrath/realtime run deploy:production"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

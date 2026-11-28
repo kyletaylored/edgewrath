@@ -279,6 +279,11 @@ in-game debug overlay.
   0.12 → 0.42 s (recovery 0.25 → 0.2 to keep its rate of fire close), pistol fan 0.15 → 0.45 s, staff bolt
   30 → 22 m/s with a 0.3 → 0.36 s wind-up (quickened: 0.45 s to impact at 6 m). Each ranged wind-up plays an
   audible tell (a hammer click for guns and bows, a rising hum for spells and chords).
+- **D-088** Releases follow Keep a Changelog and semver in `CHANGELOG.md`; the root `package.json` holds the version.
+  Pre-1.0, a minor version is a production release with features or balance changes, a patch is fixes only. Past
+  production deploys were tagged retroactively (v0.4.0 first production, v0.5.0 the UI restyle, v0.6.0 audio; v0.1.0
+  to v0.3.0 mark M1/M2, M3 and M4). `scripts/release.mjs` cuts releases and guards `deploy:production`. Vite injects
+  `__BUILD__` (version, commits past the tag, sha, dirty flag, build time) and the menus show it at the bottom right.
 
 ## M1 acceptance status
 

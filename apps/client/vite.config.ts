@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
@@ -49,9 +50,35 @@ function cdn(): Plugin {
   };
 }
 
+/** Build stamp: release version from the root package.json, git position past the last tag, and build time. */
+function buildInfo() {
+  const root = join(import.meta.dirname, "../..");
+  const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
+  const git = (cmd: string) => {
+    try {
+      return execSync(cmd, { cwd: root, stdio: ["ignore", "pipe", "ignore"] })
+        .toString()
+        .trim();
+    } catch {
+      return "";
+    }
+  };
+  // e.g. "v0.6.0-3-g3575196-dirty": commits since the release tag, short sha, uncommitted changes.
+  const describe = git(`git describe --tags --match "v*" --always --dirty`);
+  const m = /^v[\d.]+-(\d+)-g[0-9a-f]+/.exec(describe);
+  return {
+    version,
+    ahead: m ? Number(m[1]) : 0,
+    sha: git("git rev-parse --short HEAD"),
+    dirty: describe.endsWith("-dirty"),
+    time: new Date().toISOString(),
+  };
+}
+
 // During `pnpm dev`, proxy realtime traffic to a local `wrangler dev` (port 8787).
 export default defineConfig({
   plugins: [cdn()],
+  define: { __BUILD__: JSON.stringify(buildInfo()) },
   server: {
     port: 5173,
     proxy: {

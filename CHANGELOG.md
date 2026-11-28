@@ -1,0 +1,105 @@
+# Changelog
+
+All notable changes to EdgeWrath are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the game is pre-1.0, a minor version marks a
+production release with new features or balance changes, and a patch version marks a fix-only release.
+
+Add entries under **Unreleased** as you change things. `pnpm release <patch|minor|major>` turns Unreleased into a
+dated version, bumps `package.json`, commits and tags it; `pnpm deploy:production` only deploys a tagged release.
+
+## [Unreleased]
+
+### Added
+
+- Golden-hour colosseum arena: sand floor, braziers on the barrier, a podium wall with gates, nine tiers of seating
+  and an arcade with pennants.
+- A crowd of about a thousand seated figures that jumps and roars on crits, knockouts, guard breaks, parries and
+  boss waves.
+- Audible wind-up tells for ranged attacks: a hammer click for guns and bows, a rising hum for spells and chords.
+- Version, commit and build time shown in muted text at the bottom of the menus.
+- This changelog, and a release script that versions each production deploy.
+
+### Changed
+
+- Pistol tap wind-up 0.12 → 0.42 s (recovery 0.25 → 0.2 s), pistol fan wind-up 0.15 → 0.45 s, staff bolt
+  30 → 22 m/s with a 0.3 → 0.36 s wind-up, so every ranged attack can be parried by reaction (at least 0.4 s from
+  wind-up to impact at 6 m, quickened or not).
+
+### Fixed
+
+- Mouse clicks attack again and moving the mouse turns the camera (Babylon's cancelled pointer events had been
+  suppressing the mouse events the input code listened for).
+- Light-armor dodges roll head over heels again on the 3D character models, instead of a short hop.
+
+## [0.6.0] - 2026-11-28
+
+### Added
+
+- Synthesized sound effects for every combat event: swings, hits, blocks, parries, crits, fumbles, dodges, shots,
+  class abilities, waves, and round and match results, panned by screen position.
+- Menu sounds on hover and click, with separate confirm, back and dice sounds.
+- A 120 BPM Bard backing track locked to the sim's beat clock.
+- Volume slider and mute (corner speaker button or M), saved in the browser.
+
+## [0.5.0] - 2026-11-28
+
+### Changed
+
+- Menus and HUD restyled as a character sheet over the arena: warm neutral palette with one red accent, Bricolage
+  Grotesque, Fraunces and JetBrains Mono, line icons instead of emoji, score boxes for numbers, loot cards with
+  tier stamps, and a nameplate under the 3D fighter.
+- HUD meters put the label and value above a slim track; HP shows a tick every 20 HP.
+- Calmer, sentence-case copy across menus, announcer and popups.
+- Panels stack on narrow screens instead of overlapping.
+
+### Fixed
+
+- The resource meter's damage trail no longer starts full and drains when a match begins.
+
+## [0.4.0] - 2026-11-28
+
+First production release, at edgewrath.kyletaylor.dev.
+
+### Added
+
+- Bard, Paladin and Rogue classes, and three-branch skill trees with respec for all five classes.
+- Ranked play with Glicko-2 ratings and rating-plus-region matchmaking, alongside casual quick match.
+- Production environment: its own D1 database and R2 asset bucket, served from a custom domain.
+
+## [0.3.0] - 2026-11-28
+
+### Added
+
+- Horde mode: waves of skeletons and bosses, blessings between waves, boss material drops, and a blacksmith for
+  mythic gear, run server-side in a HordeRun Durable Object.
+- KayKit Adventurers and Skeletons models with sim-driven animation.
+
+## [0.2.0] - 2026-11-28
+
+### Added
+
+- Accounts and economy: D1 schema and API worker for characters, loadouts, shop and stash.
+- Metal tiers, traits, taunts and economy tables.
+- Casual PvP rewards paid from the MatchRoom with server-resolved gear.
+- Guest accounts with full server-side progression and no sign-in.
+- Dev environment deployment.
+
+## [0.1.0] - 2026-11-28
+
+### Added
+
+- Third-person 1v1 duel against the AI: two-handed tap and hold attacks, block and parry, dodge, stamina, poise and
+  stagger, d20 crits and fumbles, and Barbarian and Sorcerer class resources.
+- Online duels through a MatchRoom Durable Object with client prediction.
+- Splash screen, character creation, gear screen and mode wizard.
+- Mouse and keyboard and gamepad controls, with button prompts that follow the device.
+
+[Unreleased]: https://github.com/kyletaylored/edgewrath/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kyletaylored/edgewrath/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/kyletaylored/edgewrath/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/kyletaylored/edgewrath/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/kyletaylored/edgewrath/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/kyletaylored/edgewrath/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/kyletaylored/edgewrath/releases/tag/v0.1.0

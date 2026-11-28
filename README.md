@@ -117,6 +117,24 @@ npx wrangler secret put DISCORD_CLIENT_SECRET --env dev
 For local `wrangler dev`, put the same two values in `workers/api/.dev.vars` (gitignored). The **Sign in with
 Discord** button appears once both are set.
 
+## Releases
+
+Changes are recorded in [CHANGELOG.md](CHANGELOG.md) following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and semantic versioning. Add a line under **Unreleased** with each change, then cut a release before deploying to
+production:
+
+```powershell
+pnpm release minor
+```
+
+That moves the Unreleased entries into a dated version section, bumps `package.json`, commits `Release vX.Y.Z` and
+tags it. Use `patch` for fix-only releases; add `--dry` to preview. Push with `git push --follow-tags`.
+`pnpm deploy:production` refuses to run unless HEAD is that tag and the tree is clean.
+
+Every build stamps its version, commit and build time in muted text at the bottom right of the menus, for example
+`v0.7.0 · 3575196 · 28 Nov 2026, 16:52 UTC`. Builds past the last release show `+N` commits (and `-dirty` for
+uncommitted changes); dev and local builds add their environment.
+
 ## Deploy
 
 Upload the models to the R2 bucket behind `/cdn/*` (once per asset change):
@@ -136,7 +154,8 @@ pnpm deploy:dev
 pnpm deploy:production
 ```
 
-Both build the client and deploy `edgewrath-realtime`. Deploy `edgewrath-api` first
+Both build the client and deploy `edgewrath-realtime`. Production only deploys a tagged release (see
+[Releases](#releases)); dev deploys any commit. Deploy `edgewrath-api` first
 (`pnpm --filter @edgewrath/api run deploy:dev`) and apply D1 migrations with
 `pnpm --filter @edgewrath/api run migrate:dev`.
 

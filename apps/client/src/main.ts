@@ -7,6 +7,7 @@ import { Engine } from "@babylonjs/core";
 import { CLASSES, type ClassId } from "@edgewrath/content";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
 import { audio } from "./audio/Audio.js";
+import { BUILD, mountBuildStamp } from "./build.js";
 import { LocalGame } from "./game/LocalGame.js";
 import { LocalHorde } from "./game/LocalHorde.js";
 import { Session } from "./game/Session.js";
@@ -32,6 +33,7 @@ const input = new InputManager(canvas);
 const hud = new Hud(hudRoot);
 const popups = new Popups(popupRoot);
 mountSoundControl();
+mountBuildStamp();
 
 interface OfflineChoice {
   player: FighterLoadout;
@@ -210,6 +212,7 @@ async function startOnline(choice: OnlineChoice): Promise<void> {
 const hooks = {
   input,
   audio,
+  build: BUILD,
   session,
   engine,
   flow,
