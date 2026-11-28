@@ -15,8 +15,9 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${port}`,
     viewport: { width: 1280, height: 720 },
-    // Locally use the installed Chrome; CI installs Playwright's Chromium.
-    channel: process.env.CI ? undefined : "chrome",
+    // Locally use the installed Chrome; CI uses Playwright's full Chromium (new headless), not the headless shell,
+    // which grants pointer lock but reports no mouse movement.
+    channel: process.env.CI ? "chromium" : "chrome",
     launchOptions: { args: software ? softwareArgs : gpuArgs },
   },
   webServer: {

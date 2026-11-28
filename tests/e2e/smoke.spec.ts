@@ -73,7 +73,17 @@ test("loads, fights the AI with injected input, and logs no console errors", asy
   expect(heard).toContain("swingHeavy");
   expect(heard.some((c) => c === "hit" || c === "hitBlocked" || c === "crit")).toBe(true);
 
-  // Item swap.
+  // Item swap. Swaps are refused mid-attack, so let the heavy attack finish first (slow on CI).
+  await page.waitForFunction(
+    () => {
+      const f = (
+        window as unknown as { __edgewrath: { state(): { fighters: { action: unknown }[] } | null } }
+      ).__edgewrath.state()?.fighters[0];
+      return !!f && !f.action;
+    },
+    null,
+    { timeout: 15_000 },
+  );
   await press(page, { swap: 2 }, 80);
   await expect
     .poll(
