@@ -66,3 +66,23 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
   time in `packages/sim`.
 - UI direction (D-080/D-081): warm-ink neutrals, one red accent, gold only for the d20, crits and blessings, line
   icons from `ui/icons.ts`, sentence case, no emoji.
+
+## Multi-agent router harness
+
+Project subagents live in `.claude/agents/`, slash commands in `.claude/commands/`, and the sim determinism hook in
+`.claude/settings.json` + `.claude/hooks/check-sim-determinism.mjs`.
+
+- **`/route <task or #issue>`** — full router workflow:
+  1. `router-scout` (`haiku`, read-only) localizes affected packages/files/invariants and emits a Grounded Routing Brief
+     without guessing unverified fixes.
+  2. Delegate implementation to the right specialist(s):
+     - `content-docs-specialist` (`sonnet`): `packages/content`, `/docs` field guide, `CHANGELOG.md`.
+     - `client-render-ui` (`sonnet`): `apps/client/src/{render,ui,audio,input,game}` (KayKit models, HUD, camera, FX).
+     - `sim-combat-architect` (`opus`): `packages/sim` deterministic combat/horde/AI/replay and cross-package features.
+     - `netcode-backend-architect` (`opus`): `workers/*`, `packages/protocol`, `packages/db`, `apps/client/src/{net,profile}`.
+  3. `qa-verifier` (`haiku`, read-only) runs `pnpm verify`, determinism checks, and `/docs` + `CHANGELOG.md` hygiene.
+- **`/triage-brief <task or #issue>`** — runs `router-scout` (`haiku`) only for planning without editing files.
+- A `PostToolUse` hook automatically blocks `Math.random()`, `Date.now()`, `new Date()`, `performance.now()`, and
+  `crypto.randomUUID()` edits inside `packages/sim/src/`.
+- `scripts/triage/triage.ts` defaults to `claude-haiku-4-5` (override with `TRIAGE_MODEL`) and posts a collapsed
+  developer routing brief on bug issues that maps straight to `/route #<issue>`.

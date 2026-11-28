@@ -33,8 +33,14 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   behavior, asks for missing details and labels the issue. Needs an `ANTHROPIC_API_KEY` repository secret.
 - `/llms.txt`, `/docs/llms.txt` and `/llms-full.txt`: the field guide in markdown for LLMs, generated from the
   game's data.
+- Claude Code multi-agent router harness (`.claude/agents/`, `/route`, `/triage-brief`, and a `packages/sim`
+  determinism `PostToolUse` hook) that uses Haiku for intake/verification and routes implementation to domain
+  specialists on Sonnet or Opus.
 
 ### Changed
+
+- Issue triage bot (`scripts/triage/triage.ts`) now defaults to `claude-haiku-4-5` (configurable via `TRIAGE_MODEL`)
+  and appends a collapsed developer routing brief mapping issues directly to `/route #<issue>`.
 
 - The in-match controls list is hidden behind a small H chip (it opens on its own for a few seconds in your first
   match). Hand plates and class-resource lines are shorter; ability how-tos moved into the controls list.
@@ -50,6 +56,10 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   either hand and in every pose instead of sideways.
 - The camera no longer clips into the stands near the arena edge; it rises to look over the barrier.
 - Sorcerer beams come from the casting hand instead of the head; bolts and tracers fly at chest height.
+- On machines without a GPU (software WebGL), the game switches to a low-quality mode (no glow, shadows or
+  crowd, half resolution) and the sim catches up on slow frames, so matches no longer run in slow motion.
+  `?quality=low|high` overrides the detection.
+- Quick clicks and key taps shorter than one frame are no longer lost on slow machines.
 
 ## [0.7.1] - 2026-11-28
 

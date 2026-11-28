@@ -2,10 +2,14 @@ import { defineConfig } from "@playwright/test";
 
 const port = 4173;
 const gpuArgs = ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=default", "--enable-unsafe-swiftshader"];
+// CI runners have no GPU and render with SwiftShader; EDGEWRATH_SOFTWARE_GL=1 reproduces that locally.
+const softwareArgs = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu"];
+const software = !!process.env.EDGEWRATH_SOFTWARE_GL;
 
 export default defineConfig({
   testDir: "tests/e2e",
-  timeout: 90_000,
+  // Software rendering on CI is slow; give each test room.
+  timeout: process.env.CI ? 180_000 : 90_000,
   fullyParallel: false,
   reporter: [["list"]],
   use: {
@@ -13,7 +17,7 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     // Locally use the installed Chrome; CI installs Playwright's Chromium.
     channel: process.env.CI ? undefined : "chrome",
-    launchOptions: { args: gpuArgs },
+    launchOptions: { args: software ? softwareArgs : gpuArgs },
   },
   webServer: {
     command: "pnpm --filter @edgewrath/client build && pnpm --filter @edgewrath/client preview",

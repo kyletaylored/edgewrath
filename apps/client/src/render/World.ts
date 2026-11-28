@@ -17,6 +17,7 @@ import {
   Vector3,
 } from "@babylonjs/core";
 import { ARENA_RADIUS } from "@edgewrath/content";
+import { detectQuality, type Quality } from "./quality.js";
 
 /**
  * The arena (PRD §6.2): a sand-floored colosseum at golden hour. The fight happens inside a low stone barrier at
@@ -107,7 +108,12 @@ export class World {
   /** 0..1 crowd excitement, decays over a couple of seconds. */
   private excitement = 0;
 
+  readonly quality: Quality;
+
   constructor(engine: Engine) {
+    this.quality = detectQuality(engine);
+    const low = this.quality === "low";
+    if (low) engine.setHardwareScalingLevel(2);
     const scene = new Scene(engine);
     this.scene = scene;
     const haze = new Color3(0.86, 0.66, 0.5);
@@ -129,18 +135,20 @@ export class World {
     sun.intensity = 2.1;
     sun.diffuse = new Color3(1, 0.82, 0.62);
 
-    this.shadows = new ShadowGenerator(1024, sun);
+    this.shadows = new ShadowGenerator(low ? 256 : 1024, sun);
+    sun.shadowEnabled = !low;
     this.shadows.usePercentageCloserFiltering = true;
     this.shadows.bias = 0.002;
 
     this.glow = new GlowLayer("glow", scene, { mainTextureSamples: 1, blurKernelSize: 24 });
+    this.glow.isEnabled = !low;
     this.glow.intensity = 0.6;
 
     this.buildSky();
     this.buildFloor();
     this.buildBarrier();
     this.buildStands();
-    this.buildCrowd();
+    if (!low) this.buildCrowd();
   }
 
   private mat(name: string, color: Color3, spec = 0.04): StandardMaterial {
@@ -217,7 +225,7 @@ export class World {
     const scene = this.scene;
     const floor = MeshBuilder.CreateDisc("floor", { radius: PODIUM_R + 0.2, tessellation: 96 }, scene);
     floor.rotation.x = Math.PI / 2;
-    const size = 1024;
+    const size = this.quality === "low" ? 512 : 1024;
     const tex = this.texture("sandTex", size, (ctx) => {
       ctx.fillStyle = "#b8976a";
       ctx.fillRect(0, 0, size, size);

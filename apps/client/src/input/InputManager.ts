@@ -129,6 +129,9 @@ export class InputManager {
     if (e.code === "Tab" || e.code === "Space") e.preventDefault();
     if (e.code === "Escape") this.pausePending = true;
     this.keys.add(e.code);
+    // Latch the press now: a tap shorter than one frame (slow renderers) would otherwise never be sampled.
+    const bound = KEY_BINDINGS[e.code];
+    if (bound && this.enabled && !e.repeat) this.latched |= BUTTON_BITS[bound];
     const digit = /^Digit([1-4])$/.exec(e.code);
     if (digit && !e.repeat) this.latchedSwap = Number(digit[1]);
     this.setDevice("kbm");
@@ -153,6 +156,9 @@ export class InputManager {
     if (e.button === 1) e.preventDefault();
     this.syncButtons(e);
     this.mouseButtons.add(e.button);
+    // Latch the click now, so a click shorter than one frame still reaches the next sim tick.
+    const bit = e.button === 0 ? BTN.LEFT : e.button === 2 ? BTN.RIGHT : e.button === 1 ? BTN.LOCK : 0;
+    if (bit && this.enabled) this.latched |= bit;
     this.setDevice("kbm");
     if (this.enabled && document.pointerLockElement !== this.canvas) {
       this.canvas.requestPointerLock?.()?.catch?.(() => {});

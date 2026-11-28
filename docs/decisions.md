@@ -311,6 +311,12 @@ in-game debug overlay.
   output, server-side refusal fallback, field guide cached in the system prompt, and the issue text passed as
   untrusted data. It applies only allow-listed labels. The field guide's markdown (`/llms-full.txt`) is generated at
   build time through Vite's SSR loader, so it shares the content tables with the HTML guide.
+- **D-097** Low-end rendering. CI runners (and any machine without a GPU) render WebGL in SwiftShader: the first CI
+  run measured 1.5 fps, and with the sim capped at 0.1 s per frame, matches ran about 7× slow. Now
+  `render/quality.ts` detects software renderers (or `?quality=`) and drops glow, shadows and the crowd and halves
+  the resolution (5 → 18 fps locally). The sim accumulates up to MAX_CATCHUP_TICKS per frame, independent of the
+  0.1 s visual clamp. Presses are latched on the input event, so sub-frame taps register. E2E tests poll for
+  outcomes instead of sleeping; `EDGEWRATH_SOFTWARE_GL=1` runs the suite under SwiftShader locally.
 
 ## M1 acceptance status
 

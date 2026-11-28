@@ -59,7 +59,7 @@ test("splash → new character → gear → mode wizard → match", async ({ pag
   await page.click("#wz-go");
 
   await page.waitForFunction(() => (window as unknown as Hooks).__edgewrath.state()?.match.phase === "fighting", null, {
-    timeout: 15_000,
+    timeout: 45_000,
   });
   const me = await page.evaluate(() => (window as unknown as Hooks).__edgewrath.state()?.fighters[0]?.loadout);
   expect(me?.cls).toBe("sorcerer");

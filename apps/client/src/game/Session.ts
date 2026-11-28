@@ -370,6 +370,9 @@ export class Session {
   private loop(): void {
     const dtMs = this.engine.getDeltaTime();
     const dt = Math.min(0.1, dtMs / 1000);
+    // The sim catches up further than visuals do (up to MAX_CATCHUP_TICKS), so a slow software renderer at a few
+    // fps still plays in real time instead of slow motion. Visual dt stays clamped for smooth animation.
+    const simDt = Math.min(MAX_CATCHUP_TICKS * TICK_DT, dtMs / 1000);
     this.frameTimes.push(dtMs);
     if (this.frameTimes.length > 240) this.frameTimes.shift();
 
@@ -379,7 +382,7 @@ export class Session {
 
     const game = this.game;
     if (game && !this.paused) {
-      this.acc += dt * (game.timeScale?.() ?? 1);
+      this.acc += simDt * (game.timeScale?.() ?? 1);
       let ticks = 0;
       while (this.acc >= TICK_DT && ticks < MAX_CATCHUP_TICKS) {
         this.acc -= TICK_DT;

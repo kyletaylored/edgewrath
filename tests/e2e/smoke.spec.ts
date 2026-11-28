@@ -24,9 +24,8 @@ async function waitForFight(page: Page) {
   await page.waitForFunction(
     () => (window as unknown as { __edgewrath?: Hooks }).__edgewrath?.state()?.match.phase === "fighting",
     null,
-    {
-      timeout: 20_000,
-    },
+    // Generous: CI runners render in software at a few fps.
+    { timeout: 45_000 },
   );
 }
 
@@ -195,13 +194,16 @@ test("a Bard in the fight brings the backing track, and M mutes it", async ({ pa
   // Browsers only start audio after a gesture.
   await page.mouse.click(10, 10);
   const steps = () => page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.audio.musicSteps);
-  await page.waitForTimeout(1500);
-  const a = await steps();
-  expect(a).toBeGreaterThan(3);
+  // Poll rather than sleep: the music is scheduled per rendered frame, and CI renders slowly.
+  await page.waitForFunction(
+    () => (window as unknown as { __edgewrath: Hooks }).__edgewrath.audio.musicSteps > 3,
+    null,
+    { timeout: 15_000 },
+  );
   await page.keyboard.press("KeyM");
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1000);
   const b = await steps();
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1000);
   expect(await steps()).toBe(b);
   await expect(page.locator("#sound .mute")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("KeyM");
@@ -223,14 +225,12 @@ test("real mouse clicks attack and mouse movement turns the camera", async ({ pa
   await page.mouse.up();
   expect(await page.evaluate(() => document.pointerLockElement?.id)).toBe("game");
   await page.mouse.move(900, 360, { steps: 10 });
-  await page.waitForTimeout(150);
-  const a = await read();
-  expect(a.swings).toBe(1);
-  expect(Math.abs(a.yaw)).toBeGreaterThan(0.1);
+  // Poll: mouse look and swings apply on the next rendered frame, which is slow on CI's software renderer.
+  await expect.poll(async () => Math.abs((await read()).yaw), { timeout: 10_000 }).toBeGreaterThan(0.1);
+  await expect.poll(async () => (await read()).swings, { timeout: 10_000 }).toBe(1);
   await page.waitForTimeout(1500);
   await page.mouse.down({ button: "right" });
   await page.waitForTimeout(60);
   await page.mouse.up({ button: "right" });
-  await page.waitForTimeout(600);
-  expect((await read()).swings).toBe(2);
+  await expect.poll(async () => (await read()).swings, { timeout: 10_000 }).toBe(2);
 });
