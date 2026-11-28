@@ -73,25 +73,22 @@ test("loads, fights the AI with injected input, and logs no console errors", asy
   expect(heard.some((c) => c === "swingLight" || c === "swingHeavy")).toBe(true);
   expect(heard.some((c) => c === "hit" || c === "hitBlocked" || c === "crit")).toBe(true);
 
-  // Item swap. Swaps are refused mid-attack, so let the heavy attack finish first (slow on CI).
-  await page.waitForFunction(
-    () => {
-      const f = (
-        window as unknown as { __edgewrath: { state(): { fighters: { action: unknown }[] } | null } }
-      ).__edgewrath.state()?.fighters[0];
-      return !!f && !f.action;
-    },
-    null,
-    { timeout: 15_000 },
-  );
-  await press(page, { swap: 2 }, 80);
+  // Item swap. The sim refuses swaps mid-attack or while staggered (a parried lunge), so wait until the fighter is
+  // free and retry the press until it takes; CI renders slowly, so any single press can land at a bad moment.
+  type F = { action: unknown; stagger: number; setIndex: number };
+  const me = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __edgewrath: { state(): { fighters: F[] } | null } }).__edgewrath.state()?.fighters[0],
+    );
   await expect
     .poll(
-      () =>
-        page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state()?.fighters[0]?.setIndex),
-      {
-        timeout: 10_000,
+      async () => {
+        const f = await me();
+        if (f && f.setIndex !== 1 && !f.action && f.stagger <= 0) await press(page, { swap: 2 }, 80);
+        return (await me())?.setIndex;
       },
+      { timeout: 20_000, intervals: [300] },
     )
     .toBe(1);
 
