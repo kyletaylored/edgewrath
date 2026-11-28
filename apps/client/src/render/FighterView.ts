@@ -555,6 +555,15 @@ export class FighterView {
       armR = { x: -2.8, y: 0.4, z: 0.6 };
     }
 
+    if (f.taunt > 0) {
+      // Taunt emote: arms up, a cocky wiggle.
+      const w = Math.sin(this.time * 14);
+      armL = { x: -2.9, y: -0.2, z: -0.5 + w * 0.25 };
+      armR = { x: -2.9, y: 0.2, z: 0.5 - w * 0.25 };
+      bodyZ += w * 0.08;
+      bodyY += Math.abs(w) * 0.05;
+    }
+
     if (f.hp <= 0) {
       bodyX = -1.45;
       bodyY = 0.3;

@@ -1,4 +1,4 @@
-import { CLASSES, ITEMS, MATCH, RAGE, SORCERY, STAMINA } from "@edgewrath/content";
+import { CLASSES, ITEMS, MATCH, RAGE, SORCERY } from "@edgewrath/content";
 import { type Fighter, handItem, hasContraption, type MatchState } from "@edgewrath/sim";
 import type { Device } from "../input/InputManager.js";
 import { prompt } from "../input/prompts.js";
@@ -130,7 +130,7 @@ export class Hud {
 
   update(dt: number, me: Fighter, foe: Fighter | undefined, match: MatchState, showFoeResource: boolean): void {
     this.hp.set(me.hp, me.maxHp, `${Math.ceil(me.hp)} / ${me.maxHp}`, dt);
-    this.stamina.set(me.stamina, STAMINA.max, undefined, dt);
+    this.stamina.set(me.stamina, me.maxStamina, undefined, dt);
     this.poise.set(me.poise, me.maxPoise, undefined, dt);
 
     if (me.loadout.cls === "barbarian") {
@@ -219,6 +219,7 @@ export class Hud {
         [prompt(d, "ability"), me.loadout.cls === "barbarian" ? "Rage (when full)" : "Cycle metamagic"],
         [prompt(d, "lock"), "Lock-on"],
         [prompt(d, "swap"), "Swap item set"],
+        [prompt(d, "taunt"), "Taunt"],
         [prompt(d, "pause"), "Pause"],
       ];
       this.controls.innerHTML = rows.map(([k, v]) => `<div><kbd>${k}</kbd> ${v}</div>`).join("");

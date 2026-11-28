@@ -1,4 +1,4 @@
-import type { ArmorChoice, ClassId, HandSet, ItemId, Metamagic } from "@edgewrath/content";
+import type { ArmorChoice, ClassId, HandSet, ItemId, Metamagic, TraitId } from "@edgewrath/content";
 
 export type Hand = 0 | 1; // 0 = left, 1 = right
 
@@ -7,8 +7,12 @@ export interface FighterLoadout {
   armor: ArmorChoice;
   /** Quick-swap sets 1-4, each [left, right]. */
   sets: HandSet[];
-  /** Crit chance override (e.g. the Lucky trait). */
-  critChance?: number;
+  /** Character trait (perk + flaw). */
+  trait?: TraitId;
+  /** Metal tier per equipped item type (0 Iron … 3 Starmetal). Resolved server-side from the stash. */
+  tiers?: Partial<Record<ItemId, number>>;
+  /** Metal tier of the worn armor set. */
+  armorTier?: number;
 }
 
 export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan";
@@ -89,6 +93,10 @@ export interface Fighter {
   sp: number;
   spTimer: number;
   metamagic: Metamagic;
+  maxStamina: number;
+  /** Seconds left in a taunt emote (no attacking or blocking). */
+  taunt: number;
+  tauntCd: number;
   stats: FighterStats;
 }
 
@@ -151,6 +159,7 @@ export type SimEvent =
   | { type: "metamagic"; fighter: number; meta: Metamagic }
   | { type: "reload"; fighter: number }
   | { type: "ko"; fighter: number }
+  | { type: "taunt"; fighter: number; stamina: number }
   | { type: "roundStart"; round: number }
   | { type: "roundEnd"; winner: number }
   | { type: "matchEnd"; winner: number };

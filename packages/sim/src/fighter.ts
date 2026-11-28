@@ -8,6 +8,10 @@ import {
   PROFICIENCY_PENALTY,
   SORCERY,
   STAMINA,
+  TIER_ARMOR_DR_BONUS,
+  TIER_DAMAGE_BONUS,
+  TRAITS,
+  type TraitMods,
   UNARMORED_BARBARIAN_REDUCTION,
   type WeightProfile,
 } from "@edgewrath/content";
@@ -19,6 +23,18 @@ export interface DerivedStats {
   staminaRegenMul: number;
   critChance: number;
   armorProficient: boolean;
+  moveSpeedMul: number;
+  dodgeDistanceMul: number;
+  damageMul: number;
+  poiseDamageTakenMul: number;
+  maxPoise: number;
+  maxStamina: number;
+  maxHp: number;
+  mods: TraitMods;
+}
+
+export function traitMods(loadout: FighterLoadout): TraitMods {
+  return loadout.trait ? TRAITS[loadout.trait].mods : {};
 }
 
 /** Non-proficient armor: −20% stamina regen (decision D-006). */
@@ -31,13 +47,25 @@ export function derivedStats(loadout: FighterLoadout): DerivedStats {
   let damageReduction = weight.damageReduction;
   if (loadout.armor === "none") {
     damageReduction = loadout.cls === "barbarian" ? UNARMORED_BARBARIAN_REDUCTION : 0;
+  } else {
+    damageReduction += (loadout.armorTier ?? 0) * TIER_ARMOR_DR_BONUS;
   }
+  const mods = traitMods(loadout);
   return {
     weight,
     damageReduction,
-    staminaRegenMul: weight.staminaRegenMul * (armorProficient ? 1 : NON_PROFICIENT_ARMOR_REGEN),
-    critChance: loadout.critChance ?? DICE.critChance,
+    staminaRegenMul:
+      weight.staminaRegenMul * (armorProficient ? 1 : NON_PROFICIENT_ARMOR_REGEN) * (mods.staminaRegenMul ?? 1),
+    critChance: mods.critChance ?? DICE.critChance,
     armorProficient,
+    moveSpeedMul: weight.moveSpeedMul * (mods.moveSpeedMul ?? 1),
+    dodgeDistanceMul: mods.dodgeDistanceMul ?? 1,
+    damageMul: mods.damageMul ?? 1,
+    poiseDamageTakenMul: mods.poiseDamageTakenMul ?? 1,
+    maxPoise: Math.round(weight.poise * (mods.poiseMul ?? 1)),
+    maxStamina: Math.round(STAMINA.max * (mods.maxStaminaMul ?? 1)),
+    maxHp: CLASSES[loadout.cls].maxHp + (mods.maxHpAdd ?? 0),
+    mods,
   };
 }
 
@@ -46,10 +74,13 @@ export function itemProficient(loadout: FighterLoadout, item: ItemDef): boolean 
   return CLASSES[loadout.cls].proficientCategories.includes(item.category);
 }
 
+/** Damage/stamina multipliers for using an item: proficiency, metal tier and trait. */
 export function proficiencyMuls(loadout: FighterLoadout, item: ItemDef): { dmg: number; stamina: number } {
+  const tier = 1 + (loadout.tiers?.[item.id] ?? 0) * TIER_DAMAGE_BONUS;
+  const trait = traitMods(loadout).damageMul ?? 1;
   return itemProficient(loadout, item)
-    ? { dmg: 1, stamina: 1 }
-    : { dmg: PROFICIENCY_PENALTY.damageMul, stamina: PROFICIENCY_PENALTY.staminaMul };
+    ? { dmg: tier * trait, stamina: 1 }
+    : { dmg: PROFICIENCY_PENALTY.damageMul * tier * trait, stamina: PROFICIENCY_PENALTY.staminaMul };
 }
 
 /** The item a hand currently holds. Two-handed items occupy both hands. */
@@ -87,7 +118,7 @@ export function createFighter(id: number, loadout: FighterLoadout): Fighter {
     vx: 0,
     vz: 0,
     hp: 0,
-    maxHp: CLASSES[loadout.cls].maxHp,
+    maxHp: derivedStats(loadout).maxHp,
     stamina: 0,
     staminaDelay: 0,
     poise: 0,
@@ -109,6 +140,9 @@ export function createFighter(id: number, loadout: FighterLoadout): Fighter {
     sp: 0,
     spTimer: 0,
     metamagic: "none",
+    maxStamina: STAMINA.max,
+    taunt: 0,
+    tauntCd: 0,
     stats: { damageDealt: 0, hitsLanded: 0, parries: 0, crits: 0 },
   };
   resetFighterForRound(f);
@@ -125,9 +159,10 @@ export function resetFighterForRound(f: Fighter): void {
   f.vx = 0;
   f.vz = 0;
   f.hp = f.maxHp;
-  f.stamina = STAMINA.max;
+  f.maxStamina = stats.maxStamina;
+  f.stamina = f.maxStamina;
   f.staminaDelay = 0;
-  f.maxPoise = stats.weight.poise;
+  f.maxPoise = stats.maxPoise;
   f.poise = f.maxPoise;
   f.poiseTimer = 0;
   f.action = null;
@@ -142,6 +177,8 @@ export function resetFighterForRound(f: Fighter): void {
   f.sp = f.loadout.cls === "sorcerer" ? SORCERY.start : 0;
   f.spTimer = 0;
   f.metamagic = "none";
+  f.taunt = 0;
+  f.tauntCd = 0;
   const pistol = ITEMS.pistol.ammo;
   if (pistol) {
     f.ammo.mag = pistol.magazine;

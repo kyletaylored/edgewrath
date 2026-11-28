@@ -12,6 +12,7 @@ import {
   RAGE,
   SORCERY,
   STAMINA,
+  TAUNT,
 } from "@edgewrath/content";
 import { applyHit, stagger } from "./combat.js";
 import {
@@ -100,6 +101,14 @@ function processInput(state: SimState, f: Fighter, input: InputFrame, dt: number
   if (f.lockTarget >= 0 && !(state.fighters[f.lockTarget]?.hp ?? 0)) f.lockTarget = -1;
 
   if (pressed & BTN.ABILITY) useAbility(state, f);
+  if (pressed & BTN.TAUNT && !f.action && !f.dodge && f.stagger <= 0 && f.taunt <= 0) startTaunt(state, f);
+  if (f.taunt > 0) {
+    // Emoting: no attacks or blocks, slow walk.
+    f.hold = [-1, -1];
+    f.block = -1;
+    move(state, f, { ...input, buttons: 0 }, dt * 0.3);
+    return;
+  }
 
   if (input.swap > 0 && input.swap !== f.prevSwap && !f.action && f.stagger <= 0) {
     const idx = input.swap - 1;
@@ -154,6 +163,18 @@ function useAbility(state: SimState, f: Fighter): void {
   }
 }
 
+function startTaunt(state: SimState, f: Fighter): void {
+  const restore = derivedStats(f.loadout).mods.tauntStamina ?? 0;
+  let gained = 0;
+  if (restore > 0 && f.tauntCd <= 0) {
+    gained = Math.min(restore, f.maxStamina - f.stamina);
+    f.stamina += gained;
+    f.tauntCd = TAUNT.cooldown;
+  }
+  f.taunt = TAUNT.duration;
+  state.events.push({ type: "taunt", fighter: f.id, stamina: gained });
+}
+
 function inRecovery(a: ActionState): boolean {
   return a.t >= a.windup + a.active;
 }
@@ -161,7 +182,8 @@ function inRecovery(a: ActionState): boolean {
 function tryDodge(state: SimState, f: Fighter, input: InputFrame): void {
   if (f.dodge || f.stagger > 0 || f.stamina <= 0) return;
   if (f.action && !inRecovery(f.action)) return; // can dodge-cancel recovery only
-  const w = derivedStats(f.loadout).weight;
+  const ds = derivedStats(f.loadout);
+  const w = ds.weight;
   const dir = worldMove(input);
   let dx = dir.x;
   let dz = dir.z;
@@ -179,7 +201,14 @@ function tryDodge(state: SimState, f: Fighter, input: InputFrame): void {
   f.buffered = null;
   f.block = -1;
   spendStamina(f, STAMINA.costDodge);
-  f.dodge = { t: 0, duration: w.dodgeDuration, dx, dz, speed: w.dodgeDistance / w.dodgeDuration, checked: false };
+  f.dodge = {
+    t: 0,
+    duration: w.dodgeDuration,
+    dx,
+    dz,
+    speed: (w.dodgeDistance * ds.dodgeDistanceMul) / w.dodgeDuration,
+    checked: false,
+  };
   state.events.push({ type: "dodge", fighter: f.id });
 }
 
@@ -205,10 +234,10 @@ function move(state: SimState, f: Fighter, input: InputFrame, dt: number): void 
     f.vz = 0;
     return;
   }
-  const w = derivedStats(f.loadout).weight;
+  const ds = derivedStats(f.loadout);
   const dir = worldMove(input);
   const locked = f.lockTarget >= 0 ? state.fighters[f.lockTarget] : undefined;
-  let speed = (locked ? MOVE.lockedStrafeSpeed : MOVE.baseSpeed) * w.moveSpeedMul;
+  let speed = (locked ? MOVE.lockedStrafeSpeed : MOVE.baseSpeed) * ds.moveSpeedMul;
   if (f.action) speed *= MOVE.attackingSpeedMul;
   if (f.block >= 0) speed *= MOVE.blockingSpeedMul;
   f.vx = dir.x * speed;
@@ -493,7 +522,7 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
 
   if (f.staminaDelay > 0) f.staminaDelay = Math.max(0, f.staminaDelay - dt);
   else if (f.block < 0 && !f.action && !f.dodge)
-    f.stamina = Math.min(STAMINA.max, f.stamina + STAMINA.regenPerSec * stats.staminaRegenMul * dt);
+    f.stamina = Math.min(f.maxStamina, f.stamina + STAMINA.regenPerSec * stats.staminaRegenMul * dt);
 
   if (f.block >= 0) f.block += dt;
 
@@ -503,6 +532,8 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
   }
 
   if (f.stagger > 0) f.stagger = Math.max(0, f.stagger - dt);
+  if (f.taunt > 0) f.taunt = Math.max(0, f.taunt - dt);
+  if (f.tauntCd > 0) f.tauntCd = Math.max(0, f.tauntCd - dt);
 
   if (f.rageActive > 0) {
     f.rageActive = Math.max(0, f.rageActive - dt);

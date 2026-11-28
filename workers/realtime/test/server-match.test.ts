@@ -93,14 +93,19 @@ describe("protocol validation", () => {
     expect(m).toEqual({ t: "input", frames: [{ seq: 5, mx: 127, my: -127, yaw: 0, buttons: 127, swap: 4 }] });
   });
 
-  it("rejects unknown classes and strips client crit overrides", () => {
+  it("rejects unknown classes and strips client-claimed tiers and traits", () => {
     expect(
       decodeClient(
         JSON.stringify({ t: "hello", v: 1, loadout: { cls: "wizard", armor: "light", sets: [[null, null]] } }),
       ),
     ).toBeNull();
-    const ok = decodeClient(JSON.stringify({ t: "hello", v: 1, loadout: { ...barb, critChance: 1 } }));
-    expect(ok?.t === "hello" && ok.loadout.critChance).toBeUndefined();
+    const ok = decodeClient(
+      JSON.stringify({ t: "hello", v: 1, loadout: { ...barb, trait: "lucky", tiers: { axe: 3 }, armorTier: 3 } }),
+    );
+    if (ok?.t !== "hello") throw new Error("expected hello");
+    expect(ok.loadout.trait).toBeUndefined();
+    expect(ok.loadout.tiers).toBeUndefined();
+    expect(ok.loadout.armorTier).toBeUndefined();
   });
 });
 

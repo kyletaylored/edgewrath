@@ -1,5 +1,5 @@
 import { Color3, type Engine, Matrix, Vector3 } from "@babylonjs/core";
-import { CLASSES, ROUND_WIN_LINES, TICK_DT } from "@edgewrath/content";
+import { CLASSES, ROUND_WIN_LINES, TAUNT_LINES, TICK_DT } from "@edgewrath/content";
 import {
   type ActionState,
   createFighter,
@@ -437,6 +437,14 @@ export class Session {
         const p = this.poseOf(frame, e.target);
         const pos = p ? this.project(p.x, 2.4, p.z) : null;
         if (pos) this.popups.parry(pos.x, pos.y);
+        break;
+      }
+      case "taunt": {
+        const p = this.poseOf(frame, e.fighter);
+        const pos = p ? this.project(p.x, 2.6, p.z) : null;
+        const line = TAUNT_LINES[Math.floor(Math.random() * TAUNT_LINES.length)] ?? "";
+        if (pos)
+          this.popups.text(pos.x, pos.y, e.stamina > 0 ? `${line} (+${Math.round(e.stamina)} STA)` : line, "taunt");
         break;
       }
       case "guardBreak":

@@ -107,7 +107,7 @@ export function sanitizeLoadout(raw: unknown): FighterLoadout | null {
     const pick = (v: unknown): ItemId | null => (typeof v === "string" && v in ITEMS ? (v as ItemId) : null);
     sets.push([pick(s[0]), pick(s[1])]);
   }
-  // critChance is never accepted from clients (server-side traits only).
+  // Traits and metal tiers are never accepted from clients: the server resolves them from D1.
   return { cls: r.cls as ClassId, armor: r.armor as ArmorChoice, sets };
 }
 

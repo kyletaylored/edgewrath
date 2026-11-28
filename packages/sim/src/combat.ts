@@ -71,7 +71,7 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
   let dmg = hit.damage * hit.dmgMul * (crit ? DICE.critMultiplier : 1);
   dmg *= 1 - def.damageReduction;
   if (target.rageActive > 0) dmg *= 1 - RAGE.damageReduction;
-  let poiseDmg = hit.poise;
+  let poiseDmg = hit.poise * def.poiseDamageTakenMul;
 
   if (blocking) {
     const b = hasShield(target) ? BLOCK.shield : BLOCK.weapon;

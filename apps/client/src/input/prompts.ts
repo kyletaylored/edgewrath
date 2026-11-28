@@ -10,7 +10,8 @@ export type PromptAction =
   | "dodge"
   | "lock"
   | "swap"
-  | "pause";
+  | "pause"
+  | "taunt";
 
 const PROMPTS: Record<Device, Record<PromptAction, string>> = {
   kbm: {
@@ -24,6 +25,7 @@ const PROMPTS: Record<Device, Record<PromptAction, string>> = {
     lock: "Tab / MMB",
     swap: "1–4",
     pause: "Esc",
+    taunt: "T",
   },
   xbox: {
     move: "LS",
@@ -36,6 +38,7 @@ const PROMPTS: Record<Device, Record<PromptAction, string>> = {
     lock: "R3",
     swap: "D-pad",
     pause: "Menu",
+    taunt: "Y",
   },
   playstation: {
     move: "L-stick",
@@ -48,6 +51,7 @@ const PROMPTS: Record<Device, Record<PromptAction, string>> = {
     lock: "R3",
     swap: "D-pad",
     pause: "Options",
+    taunt: "△",
   },
 };
 
