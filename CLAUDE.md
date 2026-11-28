@@ -84,5 +84,6 @@ Project subagents live in `.claude/agents/`, slash commands in `.claude/commands
 - **`/triage-brief <task or #issue>`** — runs `router-scout` (`haiku`) only for planning without editing files.
 - A `PostToolUse` hook automatically blocks `Math.random()`, `Date.now()`, `new Date()`, `performance.now()`, and
   `crypto.randomUUID()` edits inside `packages/sim/src/`.
-- `scripts/triage/triage.ts` defaults to `claude-haiku-4-5` (override with `TRIAGE_MODEL`) and posts a collapsed
-  developer routing brief on bug issues that maps straight to `/route #<issue>`.
+- `scripts/triage/triage.ts` auto-selects `ANTHROPIC_API_KEY` (`claude-haiku-4-5`) → `GEMINI_API_KEY`
+  (`gemini-2.5-flash` free tier) → built-in `GITHUB_TOKEN` via GitHub Models (`openai/gpt-4o-mini` free tier), and
+  posts a collapsed developer routing brief on bug issues that maps straight to `/route #<issue>`.

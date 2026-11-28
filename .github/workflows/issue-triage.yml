@@ -1,5 +1,8 @@
-# Summarize and label new issues against the field guide (llms-full.txt) with Claude.
-# Setup: add an ANTHROPIC_API_KEY repository secret (Settings → Secrets and variables → Actions).
+# Summarize, label, and emit a developer routing brief for new issues against the field guide (llms-full.txt).
+# Hybrid provider auto-fallback (override via TRIAGE_PROVIDER=anthropic|gemini|github and optional TRIAGE_MODEL):
+#   1. ANTHROPIC_API_KEY secret -> Claude Haiku (claude-haiku-4-5)
+#   2. GEMINI_API_KEY secret    -> Google Gemini free tier (gemini-2.5-flash)
+#   3. Built-in GITHUB_TOKEN    -> GitHub Models free tier (openai/gpt-4o-mini, zero secrets required)
 # Optional: a DOCS_URL repository variable to read the guide from somewhere other than production.
 name: Issue triage
 
@@ -10,13 +13,14 @@ on:
 permissions:
   contents: read
   issues: write
+  models: read
 
 concurrency:
   group: triage-${{ github.event.issue.number }}
 
 jobs:
   triage:
-    # Skip bot-opened issues and run only where the secret exists (forks have none).
+    # Skip bot-opened issues.
     if: github.event.issue.user.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,20 +31,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Install the Anthropic SDK
+      - name: Install the Anthropic SDK (Anthropic mode only)
         working-directory: scripts/triage
-        run: npm ci --no-audit --no-fund
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then npm install --no-audit --no-fund; fi
       - name: Triage
         working-directory: scripts/triage
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           # Issue text goes through env, never interpolated into the script, so it can't inject shell commands.
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
           DOCS_URL: ${{ vars.DOCS_URL || 'https://edgewrath.kyletaylor.dev/llms-full.txt' }}
-          TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || 'claude-haiku-4-5' }}
-        run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "No ANTHROPIC_API_KEY secret; skipping triage."; exit 0; fi
-          node triage.ts
+          TRIAGE_PROVIDER: ${{ vars.TRIAGE_PROVIDER || 'auto' }}
+          TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || '' }}
+        run: node triage.ts

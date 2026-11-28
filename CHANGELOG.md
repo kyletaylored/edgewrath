@@ -39,8 +39,9 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Changed
 
-- Issue triage bot (`scripts/triage/triage.ts`) now defaults to `claude-haiku-4-5` (configurable via `TRIAGE_MODEL`)
-  and appends a collapsed developer routing brief mapping issues directly to `/route #<issue>`.
+- Issue triage bot (`scripts/triage/triage.ts`) now uses hybrid provider auto-fallback (`ANTHROPIC_API_KEY` Haiku →
+  `GEMINI_API_KEY` Gemini Flash free tier → built-in GitHub Models free tier) and appends a collapsed developer
+  routing brief mapping issues directly to `/route #<issue>`.
 
 - The in-match controls list is hidden behind a small H chip (it opens on its own for a few seconds in your first
   match). Hand plates and class-resource lines are shorter; ability how-tos moved into the controls list.
