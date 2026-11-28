@@ -6,7 +6,9 @@ authoritative realtime server runs on Cloudflare Durable Objects. See [`prd.md`]
 
 **Status:** M1 (offline combat) and M2 (networked 1v1, go/no-go **GO** on Durable Objects) are done. M3 (accounts
 and economy) is built: D1 schema, dev login plus Discord OAuth (waiting on app credentials), 5 character slots with
-traits, stash-backed loadouts, a shop with daily rotation and sell-back, and server-paid casual PvP rewards.
+traits, stash-backed loadouts, a shop with daily rotation and sell-back, and server-paid casual PvP rewards. Guest
+accounts need no sign-in. M4 (Horde) is built: waves, bosses, blessings, boss drops, the `HordeRun` Durable Object,
+and Dragonscale crafting at the blacksmith. Characters and enemies use the KayKit CC0 models.
 
 ## Layout
 
@@ -29,6 +31,12 @@ Requires Node ≥ 22 and pnpm.
 pnpm install
 ```
 
+Fetch the third-party models (CC0, pinned; gitignored). Without them the game uses a procedural fallback rig:
+
+```powershell
+pnpm assets:fetch
+```
+
 Play offline against the AI at http://localhost:5173:
 
 ```powershell
@@ -48,7 +56,7 @@ press **Online 1v1**. Leave the code empty to use the matchmaker.
 Sign in locally with the main-menu **Dev login** box, or add `?devUser=alice`. Dev login only exists in the `dev`
 and `local` environments.
 
-Useful URL parameters: `?autostart=offline&cls=sorcerer&armor=heavy&foe=barbarian&ai=brawler&training`,
+Useful URL parameters: `?autostart=horde&wave=20` (offline horde), `?autostart=offline&cls=sorcerer&armor=heavy&foe=barbarian&ai=brawler&training`,
 `?autostart=online&room=abc`, `?lag=150&loss=2` (network conditioner), `?seed=42`. Press **F3** to toggle the netcode
 overlay.
 
@@ -107,6 +115,13 @@ For local `wrangler dev`, put the same two values in `workers/api/.dev.vars` (gi
 Discord** button appears once both are set.
 
 ## Deploy
+
+Upload the models to the R2 bucket behind `/cdn/*` (once per asset change):
+
+```powershell
+pnpm assets:upload:dev
+```
+
 
 Deploys are manual:
 

@@ -178,6 +178,36 @@ in-game debug overlay.
   also plays on rolls of 2–3, and a Loudmouth's opponent sees their resource bar. Taunting (T / Y / △) is a 1.2 s
   emote anyone can do.
 
+## M4: Horde
+
+- **D-060** The horde rules live in the shared sim (`packages/sim/src/horde.ts`). `HordeRunner` adds one AI per
+  enemy slot. The `HordeRun` Durable Object, offline guest play and tests all run identical, deterministic waves.
+  Fighters gained `team`; same-team hits are ignored. Duelists each get their own team; in Horde, players are
+  team 0 and enemies team 1. Dead enemies keep their slot for a 2.5 s corpse, then the slot is recycled, so
+  fighter ids always equal array indices.
+- **D-061** Waves follow PRD §6.8. Wave n spawns 3 + 2n enemies (n within the 20-wave cycle), at most 25 alive,
+  spawning every 0.55 s at the arena edge away from the player. HP and damage grow ×1.08 per wave, compounding
+  and carried past wave 20. Archers appear from wave 2, brutes from wave 3. A boss wave spawns its boss plus
+  half the usual adds. HP carries over between waves; stamina, poise and ammo reset.
+- **D-062** Between waves, 3 blessings are offered: random, no repeats except Snack Break. The pick is made with
+  the 1–3 keys through the normal input stream, so it stays authoritative and replayable. There's a 20 s
+  auto-pick. Taps of the 1–4 keys are now latched until the next tick.
+- **D-063** Rewards: 10 gold + 20 XP per wave reached (the wave you were on when the run ended) plus boss drops.
+  Drops: 1, 2 or 3 random gems at waves 5, 10 and 15, and 5 Dragonscale from the Dragon. They're paid once per
+  run by the `HordeRun` (`recordHordeRun`, idempotent via `horde_runs`). An abandoned run (disconnected over
+  20 s) pays nothing. `startWave` is honoured only in dev, local and test.
+- **D-064** Dragonscale armor costs 10 Dragonscale + 2,000 gold at the blacksmith, in one atomic batch. It's a
+  stash armor item at tier 3 with `material = 'dragonscale'`. It counts as tier 4 for damage reduction, halves the
+  weight class's speed and regen penalties, and its set bonus is +10% max HP and immunity to burning. It sells
+  back for 1,000 gold. Gems are stored as materials; socketing them comes later.
+- **D-065** Snapshots pack loadouts into a deduplicated table (lossless). Horde runs send them at 15 Hz once
+  there are more than 4 fighters. Measured locally: a wave 20 run peaks at about 10 fighters. A later
+  optimisation is delta compression for late waves with 25 enemies.
+- **D-066** Enemy art is KayKit skeletons: minion = grunt, rogue = archer, warrior = brute and bosses, mage = Bone
+  Sorcerer. Goblins are green-tinted warriors, and the Dragon is a ×3.1 red skeleton warrior. The Quaternius
+  goblin and dragon models will replace them later (CREDITS.md). The Big Head Mode visual isn't implemented on
+  KayKit rigs yet (its +20% damage is).
+
 ## M1 acceptance status
 
 | Criterion                                                                                     | Status                                                                                                                                         |
