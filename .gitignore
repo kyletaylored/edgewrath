@@ -9,3 +9,4 @@ playwright-report/
 .claude/settings.local.json
 apps/client/.assets/
 .claude/launch.json
+.env*.local

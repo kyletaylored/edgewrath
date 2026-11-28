@@ -4,10 +4,11 @@ import "@fontsource-variable/jetbrains-mono";
 import "./style.css";
 import "./ui/flow/flow.css";
 import { Engine } from "@babylonjs/core";
+import { datadogRum } from "@datadog/browser-rum";
 import { CLASSES, type ClassId } from "@edgewrath/content";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
 import { audio } from "./audio/Audio.js";
-import { BUILD, mountBuildStamp } from "./build.js";
+import { BUILD, environment, mountBuildStamp, versionLabel } from "./build.js";
 import { LocalGame } from "./game/LocalGame.js";
 import { LocalHorde } from "./game/LocalHorde.js";
 import { Session } from "./game/Session.js";
@@ -20,6 +21,31 @@ import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
 import { Hud } from "./ui/Hud.js";
 import { Popups } from "./ui/Popups.js";
 import { mountSoundControl } from "./ui/SoundControl.js";
+
+if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOKEN) {
+  datadogRum.init({
+    applicationId: import.meta.env.VITE_DD_APPLICATION_ID || "",
+    clientToken: import.meta.env.VITE_DD_CLIENT_TOKEN || "",
+    site: "datadoghq.com",
+    service: "edgewrath",
+    env: environment(),
+    version: versionLabel(BUILD),
+    sessionSampleRate: 100,
+    sessionReplaySampleRate: 20,
+    trackUserInteractions: true,
+    trackResources: true,
+    trackLongTasks: true,
+    defaultPrivacyLevel: "mask-user-input",
+    // PartySocket connections (matchmaker, match rooms, horde runs) as `websocket` vitals/resources.
+    betaTrackWebSockets: true,
+    beforeSend(event) {
+      // Socket URLs carry the guest id (`_pk`, `guest`) in the query: keep the party/room path, drop the rest.
+      const ws = event.type === "vital" ? (event.vital as { websocket?: { url?: string } }).websocket : undefined;
+      if (ws?.url) ws.url = ws.url.split("?")[0];
+      return true;
+    },
+  });
+}
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const hudRoot = document.getElementById("hud") as HTMLElement;
