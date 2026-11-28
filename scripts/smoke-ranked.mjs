@@ -1,11 +1,13 @@
 // Ranked end-to-end: two dev users queue ranked → matched → fight with normalized gear → forfeit →
-// Glicko-2 ratings and class records update. Usage: node scripts/smoke-ranked.mjs [base] (~30 s)
-const base = process.argv[2] ?? "http://localhost:8787";
+// Glicko-2 ratings and class records update. Usage: node scripts/smoke-ranked.mjs [base] [--guest] (~30 s)
+//   --guest signs in as fresh guest accounts (production has no dev login).
+const base = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "http://localhost:8787";
+const guest = process.argv.includes("--guest");
 const ws = base.replace(/^http/, "ws");
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 async function player(name, cls) {
-  const r = await fetch(`${base}/api/auth/dev`, {
+  const r = await fetch(`${base}/api/auth/${guest ? "guest" : "dev"}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),

@@ -37,8 +37,7 @@
         {
           "binding": "DB",
           "database_name": "edgewrath-db",
-          // Create with `wrangler d1 create edgewrath-db` before the first production deploy.
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "d0520ccd-040e-4cbc-aaed-9b0166b789bf",
           "migrations_dir": "../../packages/db/migrations"
         }
       ]
