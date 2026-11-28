@@ -2,6 +2,14 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["packages/*/test/**/*.test.ts", "workers/*/test/**/*.test.ts"],
+    projects: [
+      {
+        test: {
+          name: "unit",
+          include: ["packages/*/test/**/*.test.ts", "workers/realtime/test/**/*.test.ts"],
+        },
+      },
+      "workers/api/vitest.config.ts",
+    ],
   },
 });

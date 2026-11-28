@@ -1,0 +1,253 @@
+import { env, SELF } from "cloudflare:test";
+import { CORE_STOCK, STARTING_GOLD } from "@edgewrath/content";
+import { recordMatch } from "@edgewrath/db";
+import { describe, expect, it } from "vitest";
+
+const BASE = "https://edgewrath.test";
+
+async function login(name: string): Promise<string> {
+  const res = await SELF.fetch(`${BASE}/api/auth/dev`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  expect(res.status).toBe(200);
+  const cookie = res.headers.get("Set-Cookie") ?? "";
+  return cookie.split(";")[0] ?? "";
+}
+
+function api(cookie: string, path: string, init: RequestInit = {}) {
+  return SELF.fetch(`${BASE}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", Cookie: cookie, ...(init.headers ?? {}) },
+  });
+}
+
+async function newCharacter(cookie: string, cls = "barbarian", armor = "light") {
+  const res = await api(cookie, "/api/characters", {
+    method: "POST",
+    body: JSON.stringify({ name: `Test ${cls}`, cls, trait: "gymRat", armor, appearance: { tint: 2 } }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()) as {
+    character: { id: string; resolved: { armor: string; trait: string; sets: (string | null)[][] }; loadout: unknown };
+    me: { stash: { id: string; kind: string; base: string; tier: number; sellPrice: number }[] };
+  };
+}
+
+describe("auth", () => {
+  it("rejects anonymous requests and accepts a dev login", async () => {
+    expect((await SELF.fetch(`${BASE}/api/me`)).status).toBe(401);
+    const cookie = await login("alice");
+    const me = (await (await api(cookie, "/api/me")).json()) as { wallet: { gold: number }; account: { name: string } };
+    expect(me.account.name).toBe("alice (dev)");
+    expect(me.wallet.gold).toBe(STARTING_GOLD);
+  });
+
+  it("refuses cross-origin writes", async () => {
+    const cookie = await login("mallory");
+    const res = await api(cookie, "/api/shop/buy", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+      body: JSON.stringify({ sku: "item:sword:0" }),
+    });
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("characters", () => {
+  it("creates a character with the starter kit and caps at 5 slots", async () => {
+    const cookie = await login("bob");
+    const { character, me } = await newCharacter(cookie);
+    expect(character.resolved.armor).toBe("light");
+    expect(character.resolved.trait).toBe("gymRat");
+    expect(character.resolved.sets[0]).toEqual(["sword", "axe"]);
+    expect(me.stash).toHaveLength(3);
+    expect(me.stash.every((s) => s.tier === 0 && s.sellPrice === 0)).toBe(true);
+    for (let i = 0; i < 4; i++) await newCharacter(cookie, "sorcerer");
+    const sixth = await api(cookie, "/api/characters", {
+      method: "POST",
+      body: JSON.stringify({ name: "Six", cls: "barbarian", trait: "lucky", armor: "none" }),
+    });
+    expect(sixth.status).toBe(409);
+  });
+
+  it("saves loadouts only from owned items and enforces two-handers", async () => {
+    const cookie = await login("carol");
+    const { character, me } = await newCharacter(cookie);
+    const axe = me.stash.find((s) => s.base === "axe")?.id;
+    const ok = await api(cookie, `/api/characters/${character.id}/loadout`, {
+      method: "PUT",
+      body: JSON.stringify({
+        armor: null,
+        sets: [
+          [axe, axe],
+          [null, null],
+          [null, null],
+          [null, null],
+        ],
+      }),
+    });
+    expect(ok.status).toBe(200);
+    const stolen = await api(cookie, `/api/characters/${character.id}/loadout`, {
+      method: "PUT",
+      body: JSON.stringify({
+        armor: null,
+        sets: [
+          ["itm_not_mine", null],
+          [null, null],
+          [null, null],
+          [null, null],
+        ],
+      }),
+    });
+    expect(stolen.status).toBe(400);
+
+    // Buy a greataxe and try to hold it in one hand.
+    await env.DB.prepare(
+      "UPDATE wallet SET gold = 1000 WHERE account_id = (SELECT account_id FROM characters WHERE id = ?)",
+    )
+      .bind(character.id)
+      .run();
+    const bought = (await (
+      await api(cookie, "/api/shop/buy", { method: "POST", body: JSON.stringify({ sku: "item:greataxe:1" }) })
+    ).json()) as {
+      item: { id: string };
+    };
+    const bad = await api(cookie, `/api/characters/${character.id}/loadout`, {
+      method: "PUT",
+      body: JSON.stringify({
+        armor: null,
+        sets: [
+          [axe, bought.item.id],
+          [null, null],
+          [null, null],
+          [null, null],
+        ],
+      }),
+    });
+    expect(bad.status).toBe(400);
+    const good = (await (
+      await api(cookie, `/api/characters/${character.id}/loadout`, {
+        method: "PUT",
+        body: JSON.stringify({
+          armor: null,
+          sets: [
+            [bought.item.id, bought.item.id],
+            [null, null],
+            [null, null],
+            [null, null],
+          ],
+        }),
+      })
+    ).json()) as { character: { resolved: { tiers: Record<string, number>; sets: (string | null)[][] } } };
+    expect(good.character.resolved.sets[0]).toEqual(["greataxe", "greataxe"]);
+    expect(good.character.resolved.tiers.greataxe).toBe(1);
+  });
+});
+
+describe("shop", () => {
+  it("lists core stock plus a 4-item daily rotation", async () => {
+    const shop = (await (await SELF.fetch(`${BASE}/api/shop`)).json()) as { core: unknown[]; rotation: unknown[] };
+    expect(shop.core).toHaveLength(CORE_STOCK.length);
+    expect(shop.rotation).toHaveLength(4);
+  });
+
+  it("buys, rejects when broke, and sells back for 50%", async () => {
+    const cookie = await login("dave");
+    const buy = async (sku: string) => api(cookie, "/api/shop/buy", { method: "POST", body: JSON.stringify({ sku }) });
+    const r1 = await buy("item:sword:0"); // 40
+    expect(r1.status).toBe(200);
+    const { item, wallet } = (await r1.json()) as { item: { id: string; sellPrice: number }; wallet: { gold: number } };
+    expect(wallet.gold).toBe(60);
+    expect(item.sellPrice).toBe(20);
+    expect((await buy("item:sword:1")).status).toBe(402); // 100 > 60
+    expect((await buy("item:sword:3")).status).toBe(404); // not in core stock (maybe rotation, but unaffordable anyway)
+    const sold = (await (await api(cookie, `/api/stash/${item.id}/sell`, { method: "POST" })).json()) as {
+      gold: number;
+      wallet: { gold: number };
+    };
+    expect(sold.gold).toBe(20);
+    expect(sold.wallet.gold).toBe(80);
+    expect((await api(cookie, `/api/stash/${item.id}/sell`, { method: "POST" })).status).toBe(404);
+  });
+
+  it("never double-spends gold under concurrent purchases", async () => {
+    const cookie = await login("erin");
+    // 100 gold, Steel sword costs 100: exactly one of 10 concurrent buys may succeed.
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        api(cookie, "/api/shop/buy", { method: "POST", body: JSON.stringify({ sku: "item:sword:1" }) }),
+      ),
+    );
+    const ok = results.filter((r) => r.status === 200).length;
+    expect(ok).toBe(1);
+    expect(results.filter((r) => r.status === 402).length).toBe(9);
+    const me = (await (await api(cookie, "/api/me")).json()) as { wallet: { gold: number }; stash: unknown[] };
+    expect(me.wallet.gold).toBe(0);
+    expect(me.stash).toHaveLength(1);
+  });
+
+  it("never double-credits under concurrent sells", async () => {
+    const cookie = await login("frank");
+    const r = (await (
+      await api(cookie, "/api/shop/buy", { method: "POST", body: JSON.stringify({ sku: "item:axe:0" }) })
+    ).json()) as {
+      item: { id: string };
+    };
+    const sells = await Promise.all(
+      Array.from({ length: 8 }, () => api(cookie, `/api/stash/${r.item.id}/sell`, { method: "POST" })),
+    );
+    expect(sells.filter((s) => s.status === 200).length).toBe(1);
+    const me = (await (await api(cookie, "/api/me")).json()) as { wallet: { gold: number } };
+    expect(me.wallet.gold).toBe(100 - 40 + 20);
+  });
+});
+
+describe("rewards (written by Durable Objects, not by any endpoint)", () => {
+  it("pays PvP rewards once per match and levels up", async () => {
+    const cookie = await login("gina");
+    const { character } = await newCharacter(cookie);
+    const accountId = (
+      await env.DB.prepare("SELECT account_id FROM characters WHERE id = ?")
+        .bind(character.id)
+        .first<{ account_id: string }>()
+    )?.account_id as string;
+    const record = {
+      id: "m_test_1",
+      room: "r",
+      mode: "casual" as const,
+      reason: "ko" as const,
+      winnerSlot: 0,
+      players: [
+        {
+          accountId,
+          characterId: character.id,
+          result: { won: true, parries: 7, flawlessRounds: 1 },
+          forfeited: false,
+        },
+        null,
+      ],
+      stats: {},
+    };
+    const paid = await recordMatch(env.DB, record);
+    // 50 + min(10, 7*2) + 10 = 70 gold, 100 XP → level 2
+    expect(paid[0]).toEqual({ gold: 70, xp: 100, level: 2 });
+    await recordMatch(env.DB, record); // replay: idempotent
+    const me = (await (await api(cookie, "/api/me")).json()) as {
+      wallet: { gold: number };
+      characters: { level: number; xp: number; wins: number }[];
+    };
+    expect(me.wallet.gold).toBe(STARTING_GOLD + 70);
+    expect(me.characters[0]?.level).toBe(2);
+    expect(me.characters[0]?.wins).toBe(1);
+  });
+
+  it("exposes no endpoint for reporting fight results", async () => {
+    const cookie = await login("hank");
+    for (const p of ["/api/matches", "/api/rewards", "/api/match/result"]) {
+      const res = await api(cookie, p, { method: "POST", body: "{}" });
+      expect(res.status).toBe(404);
+    }
+  });
+});

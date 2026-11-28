@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "edgewrath-realtime",
   "main": "src/index.ts",
-  "compatibility_date": "2026-11-01",
+  "compatibility_date": "2026-08-15",
   "observability": { "enabled": true },
   // The client build is served from the same Worker (Workers Static Assets).
   "assets": {
