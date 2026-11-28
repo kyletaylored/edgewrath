@@ -4,8 +4,9 @@ A browser-based, third-person 1v1 fighting game with dice crits, written in Baby
 authoritative realtime server runs on Cloudflare Durable Objects. See [`prd.md`](prd.md) for the product spec and
 [`docs/decisions.md`](docs/decisions.md) for the choices made while building it.
 
-**Status:** M1 (offline combat prototype) and M2 (networked 1v1 spike) are done. M2 go/no-go: **GO** on Durable
-Objects.
+**Status:** M1 (offline combat) and M2 (networked 1v1, go/no-go **GO** on Durable Objects) are done. M3 (accounts
+and economy) is built: D1 schema, dev login plus Discord OAuth (waiting on app credentials), 5 character slots with
+traits, stash-backed loadouts, a shop with daily rotation and sell-back, and server-paid casual PvP rewards.
 
 ## Layout
 
@@ -15,7 +16,8 @@ packages/sim/       Pure TS deterministic combat simulation (shared by client an
 packages/content/   Tunables: classes, items, armor, match rules
 packages/protocol/  Client/server message types and validation
 workers/realtime/   Worker + Durable Objects: MatchRoom, Matchmaker; serves the client build
-workers/api/        Worker stub for M3 (auth, characters, shop) on D1
+packages/db/        Shared server data layer: schema/migrations, sessions, loadouts, shop, rewards
+workers/api/        Worker: auth, characters, loadouts, shop and stash on D1 (reached via realtime /api/*)
 tests/e2e/          Playwright smoke and netcode tests
 ```
 
@@ -33,7 +35,8 @@ Play offline against the AI at http://localhost:5173:
 pnpm dev
 ```
 
-Play online locally. Start the realtime Worker in one terminal (`pnpm build` first, so it has assets to serve):
+Play online locally, with accounts. This starts the realtime and API Workers together on one local D1 and
+applies migrations first. Run `pnpm build` first so the realtime Worker has assets to serve:
 
 ```powershell
 pnpm build; pnpm dev:realtime
@@ -41,6 +44,9 @@ pnpm build; pnpm dev:realtime
 
 Then open http://localhost:5173 (Vite proxies `/parties` to `wrangler dev`) in two tabs, enter the same room code, and
 press **Online 1v1**. Leave the code empty to use the matchmaker.
+
+Sign in locally with the main-menu **Dev login** box, or add `?devUser=alice`. Dev login only exists in the `dev`
+and `local` environments.
 
 Useful URL parameters: `?autostart=offline&cls=sorcerer&armor=heavy&foe=barbarian&ai=brawler&training`,
 `?autostart=online&room=abc`, `?lag=150&loss=2` (network conditioner), `?seed=42`. Press **F3** to toggle the netcode
@@ -82,6 +88,24 @@ The networked Playwright test needs a running realtime Worker:
 $env:EDGEWRATH_NET_URL = "https://edgewrath-realtime-dev.<account>.workers.dev"; pnpm test:e2e net
 ```
 
+## Discord sign-in
+
+1. Create an application at https://discord.com/developers/applications. Under **OAuth2**, add the redirect
+   `https://<realtime host>/api/auth/discord/callback` (for local use, also add
+   `http://localhost:8787/api/auth/discord/callback`).
+2. Store its credentials as secrets on the API Worker (run in `workers/api`; each command prompts for the value):
+
+```powershell
+npx wrangler secret put DISCORD_CLIENT_ID --env dev
+```
+
+```powershell
+npx wrangler secret put DISCORD_CLIENT_SECRET --env dev
+```
+
+For local `wrangler dev`, put the same two values in `workers/api/.dev.vars` (gitignored). The **Sign in with
+Discord** button appears once both are set.
+
 ## Deploy
 
 Deploys are manual:
@@ -94,4 +118,7 @@ pnpm deploy:dev
 pnpm deploy:production
 ```
 
-Both build the client and run `wrangler deploy --env <env>` for `edgewrath-realtime`.
+Both build the client and deploy `edgewrath-realtime`. Deploy `edgewrath-api` first
+(`pnpm --filter @edgewrath/api run deploy:dev`) and apply D1 migrations with
+`pnpm --filter @edgewrath/api run migrate:dev`. Production also needs `wrangler d1 create edgewrath-db`, with its id
+filled into both `wrangler.jsonc` files.

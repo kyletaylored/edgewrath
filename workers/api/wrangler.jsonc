@@ -17,6 +17,8 @@
   "env": {
     "dev": {
       "name": "edgewrath-api-dev",
+      // Reached only through edgewrath-realtime's service binding (same origin as the game).
+      "workers_dev": false,
       "vars": { "ENVIRONMENT": "dev" },
       "d1_databases": [
         {
@@ -29,6 +31,7 @@
     },
     "production": {
       "name": "edgewrath-api",
+      "workers_dev": false,
       "vars": { "ENVIRONMENT": "production" },
       "d1_databases": [
         {
