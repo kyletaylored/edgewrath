@@ -75,10 +75,15 @@ test("loads, fights the AI with injected input, and logs no console errors", asy
 
   // Item swap.
   await press(page, { swap: 2 }, 80);
-  const set = await page.evaluate(
-    () => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state()?.fighters[0]?.setIndex,
-  );
-  expect(set).toBe(1);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => (window as unknown as { __edgewrath: Hooks }).__edgewrath.state()?.fighters[0]?.setIndex),
+      {
+        timeout: 10_000,
+      },
+    )
+    .toBe(1);
 
   // Build stamp: version, commit and build time (shown in menus, hidden in a match).
   await expect(page.locator("#build")).toHaveText(/^v\d+\.\d+\.\d+(\+\d+)?(-dirty)? · [0-9a-f]{7,} · .+ UTC/);

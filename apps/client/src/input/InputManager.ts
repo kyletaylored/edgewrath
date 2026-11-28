@@ -165,15 +165,30 @@ export class InputManager {
     }
   };
 
+  private lastMouse: { x: number; y: number } | null = null;
+
   private onMouseMove = (e: MouseEvent): void => {
+    const last = this.lastMouse;
+    this.lastMouse = { x: e.clientX, y: e.clientY };
     if (document.pointerLockElement !== this.canvas) return;
-    this.mouseDX += e.movementX;
-    this.mouseDY += e.movementY;
-    if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) this.setDevice("kbm");
+    // Some headless browsers grant pointer lock but report no movement; fall back to the cursor delta. Real
+    // browsers pin the cursor under lock, so the fallback adds nothing there.
+    let dx = e.movementX;
+    let dy = e.movementY;
+    if (dx === 0 && dy === 0 && last) {
+      dx = e.clientX - last.x;
+      dy = e.clientY - last.y;
+    }
+    this.mouseDX += dx;
+    this.mouseDY += dy;
+    if (Math.abs(dx) + Math.abs(dy) > 2) this.setDevice("kbm");
   };
 
   /** Tests and bots drive the game through here. Merged (OR) with real devices. */
   setVirtual(v: VirtualInput): void {
+    // Latch presses so a virtual input shorter than one frame still reaches the sim (slow renderers).
+    for (const [name, bit] of Object.entries(BUTTON_BITS)) if (v[name as keyof VirtualInput]) this.latched |= bit;
+    if (v.swap) this.latchedSwap = v.swap;
     this.virtual = { ...v };
   }
 
