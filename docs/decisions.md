@@ -240,6 +240,18 @@ in-game debug overlay.
   has no instrument). Built-in knife and throwable props on the rogue rigs are hidden in favour of
   stash-driven items.
 
+## UI direction
+
+- **D-080** The menus and HUD are a character sheet laid over the arena. Neutrals are a warm-ink ramp
+  (`--bg-0`…`--bg-4`, three text roles). The one accent is EdgeWrath red. Gold appears only on the d20 and crits.
+  Type: Bricolage Grotesque for the interface, Fraunces for display headings only, and JetBrains Mono for
+  figures, all self-hosted via `@fontsource-variable`. Icons come from one line set (`ui/icons.ts`: lucide, plus
+  hand-drawn items and armor on the same 24-unit grid); no emoji in the interface.
+- **D-081** Signature: every number sits in a boxed score field with its label under it (gold, level, stats, sets,
+  materials, the HUD's HP), like a character-sheet score. Items are loot cards: an art tile, the name, and a tilted
+  tier stamp. The HUD's meters put the label and value above a slim track, and HP shows a tick every 20 HP.
+  Panels stack below 900px; mobile controls are still out of scope.
+
 ## M1 acceptance status
 
 | Criterion                                                                                     | Status                                                                                                                                         |
