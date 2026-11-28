@@ -14,7 +14,7 @@ export interface ServerCharacter {
   name: string;
   cls: ClassId;
   trait: TraitId;
-  appearance: { tint: number };
+  appearance: { tint: number; school?: string };
   level: number;
   xp: number;
   xpToNext: number;
@@ -91,7 +91,7 @@ export const api = {
     cls: ClassId;
     trait: TraitId;
     armor: ArmorChoice;
-    appearance: { tint: number };
+    appearance: { tint: number; school?: string };
   }) => call<{ character: ServerCharacter; me: Me }>("/api/characters", { method: "POST", body: JSON.stringify(c) }),
   saveLoadout: (id: string, loadout: StoredLoadout) =>
     call<{ character: ServerCharacter }>(`/api/characters/${id}/loadout`, {

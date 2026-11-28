@@ -15,7 +15,7 @@ import {
   waveEnemyCount,
   waveScale,
 } from "@edgewrath/content";
-import { createFighter, derivedStats } from "./fighter.js";
+import { createFighter, derivedStats, resetAmmo } from "./fighter.js";
 import type { InputFrame } from "./input.js";
 import { rand } from "./rng.js";
 import { createSim } from "./step.js";
@@ -142,10 +142,7 @@ function beginWave(state: SimState, h: HordeState, player: Fighter): void {
   // Fresh legs each wave (HP carries over; that's what Snack Break is for).
   player.stamina = player.maxStamina;
   player.poise = player.maxPoise;
-  const pistol = ITEMS.pistol.ammo;
-  if (pistol) {
-    player.ammo = { mag: pistol.magazine, reserve: pistol.perRound - pistol.magazine, reload: 0 };
-  }
+  resetAmmo(player);
   if (boss) spawnEnemy(state, h, boss, true);
   state.events.push({ type: "waveStart", wave: h.wave, boss, count: h.toSpawn + (boss ? 1 : 0) });
   state.match.round = h.wave;
@@ -202,8 +199,20 @@ function dropLoot(state: SimState, h: HordeState, boss: Fighter): void {
   }
 }
 
+/** Can this loadout fire projectiles? (Bee Bolts only does anything for bolt and chord users.) */
+function firesProjectiles(l: FighterLoadout): boolean {
+  return l.sets.some((set) =>
+    set.some((id) => !!id && (ITEMS[id].tap.kind === "projectile" || ITEMS[id].hold.kind === "projectile")),
+  );
+}
+
 function offerBlessings(state: SimState, h: HordeState): void {
-  const pool = BLESSING_IDS.filter((b) => !h.chosen.includes(b) || BLESSINGS[b].repeatable);
+  const player = state.fighters.find((f) => f.team === 0);
+  const pool = BLESSING_IDS.filter(
+    (b) =>
+      (!h.chosen.includes(b) || BLESSINGS[b].repeatable) &&
+      (!BLESSINGS[b].homing || (player ? firesProjectiles(player.loadout) : true)),
+  );
   const choices: BlessingId[] = [];
   while (choices.length < 3 && pool.length) {
     const [b] = pool.splice(Math.floor(rand(state) * pool.length), 1);

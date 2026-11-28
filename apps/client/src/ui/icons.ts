@@ -4,11 +4,18 @@
 import {
   ArrowRight,
   Axe,
+  Bomb,
   Bone,
+  Brain,
+  Bug,
+  Castle,
   Check,
+  Coffee,
   Coins,
+  Cookie,
   Crosshair,
   Dices,
+  Droplet,
   Flame,
   Gem,
   Guitar,
@@ -21,6 +28,7 @@ import {
   Shield,
   Shirt,
   Skull,
+  Snowflake,
   Star,
   Store,
   Sword,
@@ -28,6 +36,7 @@ import {
   Volume2,
   VolumeX,
   Wand,
+  Zap,
 } from "lucide";
 
 type Node = IconNode;
@@ -43,6 +52,10 @@ const CUSTOM: Record<string, Node> = {
     "M11 6.5c-.4 2.6 2.1 5.1 4.7 4.7",
   ),
   pistol: p("M3 8h15l1.5-1.5H21V11h-6l-1.5 2.5H10L8.5 19H5l1.5-6.5L3 11Z", "M11 11v2.5"),
+  // Flared scattergun: stock, short barrel opening into a bell.
+  blunderbuss: p("M2 15.5 6 14h7l5-3.5h3.5v6H18l-5-2H9l-1.5 3.5H4Z", "M10 14v2"),
+  // Long gun: thin barrel the width of the grid, a small stock.
+  arquebus: p("M2 14.5 5 13h17v2H9.5L8 18H4.5L5.5 15Z", "M12 13v-1.5", "M20 13v-1"),
   bow: p("M5 3c9 .5 15.5 7 16 16", "M5 3 21 19", "M3 21l9.5-9.5", "M3 18v3h3"),
   club: p("M4 20l4.5-4.5", "M8.5 15.5 16 8a3.5 3.5 0 0 1 5 5l-7.5 7.5a2 2 0 0 1-2.8 0l-2.2-2.2a2 2 0 0 1 0-2.8Z"),
   cleaver: p("M9 4h10a1 1 0 0 1 1 1v7a2 2 0 0 1-2 2H9Z", "M9 9H3", "M16.5 7h.01"),
@@ -58,6 +71,15 @@ const CUSTOM: Record<string, Node> = {
 };
 
 const LUCIDE: Record<string, Node> = {
+  bomb: Bomb,
+  brain: Brain,
+  bug: Bug,
+  castle: Castle,
+  coffee: Coffee,
+  cookie: Cookie,
+  droplet: Droplet,
+  snowflake: Snowflake,
+  zap: Zap,
   arrowRight: ArrowRight,
   axe: Axe,
   bone: Bone,

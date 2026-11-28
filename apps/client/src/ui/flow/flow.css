@@ -1506,3 +1506,53 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Shop: one row per item, a buy button per metal tier. */
+#menu.flow .inv.shopgroup {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  cursor: default;
+}
+#menu.flow .shopgroup .tiers {
+  display: flex;
+  gap: 6px;
+}
+#menu.flow .shopgroup .tierbuy {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  min-width: 76px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-3);
+  color: var(--ink-2);
+  font: 400 11px var(--font-ui);
+  cursor: pointer;
+}
+#menu.flow .shopgroup .tierbuy b {
+  font-weight: 500;
+  color: var(--ink);
+}
+#menu.flow .shopgroup .tierbuy:hover,
+#menu.flow .shopgroup .tierbuy:focus-visible {
+  border-color: var(--accent-line);
+  background: var(--bg-4);
+}
+#menu.flow .shopgroup .tierbuy.cant {
+  opacity: 0.5;
+}
+
+/* Sorcerer magic school chips: a dot in the school's color. */
+#menu.flow .chip.school .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--school);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+#menu.flow .school-row .school-text {
+  margin: 8px 0 0;
+}

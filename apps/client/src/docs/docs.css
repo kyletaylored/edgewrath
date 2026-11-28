@@ -1,0 +1,339 @@
+/* Field guide: the game's palette and type, on a scrolling reading page. */
+html,
+body.docs {
+  height: auto;
+  overflow: auto;
+  background: var(--bg-1);
+}
+body.docs {
+  font-size: 15px;
+  line-height: 1.6;
+}
+#docs {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  max-width: 1280px;
+  margin: 0 auto;
+}
+.docs .side {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow: auto;
+  padding: 32px 24px;
+  border-right: 1px solid var(--line);
+}
+.docs .logo {
+  display: block;
+  font: 500 28px / 1 var(--font-display);
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+.docs .logo span {
+  color: var(--ink);
+}
+.docs .side nav {
+  display: grid;
+  gap: 2px;
+  margin: 24px 0;
+}
+.docs .side nav a {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.docs .side nav a:hover {
+  background: var(--bg-3);
+  color: var(--ink);
+}
+.docs .side nav.classes a {
+  padding-left: 22px;
+  font-size: 14px;
+}
+.docs .side .play {
+  display: inline-block;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+  text-decoration: none;
+}
+.docs main {
+  padding: 48px 48px 96px;
+  min-width: 0;
+}
+.docs main > section {
+  padding-bottom: 48px;
+  margin-bottom: 48px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 24px;
+}
+.docs h1 {
+  margin: 0 0 16px;
+  font: 500 52px / 1.05 var(--font-display);
+}
+.docs h2 {
+  margin: 0 0 16px;
+  font: 500 34px / 1.15 var(--font-display);
+}
+.docs h3 {
+  margin: 32px 0 12px;
+  font: 500 24px / 1.2 var(--font-display);
+}
+.docs h4 {
+  margin: 20px 0 8px;
+  font: 500 16px / 1.3 var(--font-ui);
+}
+.docs h5 {
+  margin: 16px 0 6px;
+  font: 500 14px / 1.3 var(--font-ui);
+  color: var(--ink);
+}
+.docs p {
+  max-width: 72ch;
+  color: var(--ink-2);
+}
+.docs .lead {
+  font-size: 17px;
+  color: var(--ink);
+}
+.docs .kicker {
+  margin: 0;
+  font: 500 12px var(--font-mono);
+  color: var(--gold);
+}
+.docs .meta {
+  font: 400 12px var(--font-mono);
+  color: var(--ink-3);
+}
+.docs ul,
+.docs ol {
+  color: var(--ink-2);
+  padding-left: 20px;
+}
+.docs .rules li {
+  margin-bottom: 8px;
+}
+.docs .rules b,
+.docs li b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.docs .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.docs .grid.two {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  margin-top: 24px;
+}
+.docs .card {
+  padding: 16px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.docs .card header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.docs .card h4 {
+  margin: 0;
+}
+.docs .card p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.docs .card .meta {
+  margin: 2px 0 0;
+}
+.docs .card .flavor {
+  font-style: normal;
+  color: var(--ink-3);
+}
+.docs .glyph {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--bg-3);
+  color: var(--ink-2);
+  font-size: 22px;
+  flex: none;
+}
+.docs .glyph.gold {
+  color: var(--gold);
+  background: rgba(242, 193, 78, 0.08);
+  border: 1px solid rgba(242, 193, 78, 0.3);
+}
+.docs dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+.docs dt {
+  color: var(--ink-3);
+}
+.docs dd {
+  margin: 0;
+  color: var(--ink);
+}
+.docs .good {
+  color: var(--good);
+}
+.docs .bad {
+  color: var(--bad-ink);
+}
+.docs .class {
+  margin-top: 40px;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--bg-0);
+}
+.docs .class > header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.docs .class h3 {
+  margin: 0;
+}
+.docs .class .tagline {
+  margin: 2px 0 0;
+}
+.docs .mono.cls {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--bg-3);
+  font: 500 24px var(--font-display);
+}
+.docs .facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.docs .facts div {
+  display: grid;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+.docs .facts small {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.docs .facts b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.docs .tree {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.docs .branch {
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+.docs .branch h5 {
+  margin-top: 0;
+}
+.docs .branch ol {
+  margin: 0;
+  font-size: 13px;
+}
+.docs .branch li {
+  margin-bottom: 4px;
+}
+.docs .branch li small {
+  font: 400 11px var(--font-mono);
+  color: var(--ink-3);
+}
+.docs .branch li.keystone b {
+  color: var(--gold);
+}
+.docs .schools {
+  list-style: none;
+  padding: 0;
+}
+.docs .schools li {
+  margin-bottom: 6px;
+}
+.docs .schools .dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.docs table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.docs th,
+.docs td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.docs th {
+  font-weight: 500;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.docs td {
+  color: var(--ink-2);
+}
+.docs td small {
+  color: var(--ink-3);
+}
+.docs td b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.docs .tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--accent-line);
+  color: var(--accent-ink);
+  font-size: 11px;
+}
+.docs footer {
+  margin-top: 24px;
+}
+@media (max-width: 900px) {
+  #docs {
+    grid-template-columns: 1fr;
+  }
+  .docs .side {
+    position: static;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .docs main {
+    padding: 32px 20px 64px;
+  }
+  .docs h1 {
+    font-size: 38px;
+  }
+}

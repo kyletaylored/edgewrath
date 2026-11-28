@@ -202,11 +202,11 @@ describe("contraption", () => {
     const fan = ITEMS.pistol.hold;
     const fanTicks = Math.ceil((fan.windup + (fan.kind === "fan" ? fan.duration : 0)) / DT) + 6;
     let cur = run(s, fanTicks, (t) => [input({ buttons: t < 10 ? BTN.RIGHT : 0 })]);
-    expect(cur.fighters[0]?.ammo.mag).toBe(0);
-    expect(cur.fighters[0]?.ammo.reload).toBeGreaterThan(0);
+    expect(cur.fighters[0]?.ammo.pistol?.mag).toBe(0);
+    expect(cur.fighters[0]?.ammo.pistol?.reload).toBeGreaterThan(0);
     cur = run(cur, Math.ceil(2.5 / DT) + 2, () => []);
-    expect(cur.fighters[0]?.ammo.mag).toBe(6);
-    expect(cur.fighters[0]?.ammo.reserve).toBe(6);
+    expect(cur.fighters[0]?.ammo.pistol?.mag).toBe(6);
+    expect(cur.fighters[0]?.ammo.pistol?.reserve).toBe(6);
   });
 });
 
@@ -276,5 +276,50 @@ describe("ranged attacks are readable", () => {
       input({ buttons: t >= windupTicks - Math.round(0.15 / DT) ? BTN.BLOCK : 0 }),
     ]);
     expect(out.events.some((e) => e.type === "parry")).toBe(true);
+  });
+});
+
+describe("aim, guns and magic schools", () => {
+  it("camera-facing aim turns the fighter to the camera yaw without moving", () => {
+    const s = fightingSim(swordOnly, dummy(), 6);
+    const out = run(s, 15, () => [input({ buttons: BTN.AIM, yaw: 16384 })]);
+    expect(out.fighters[0]?.face).toBeCloseTo(Math.PI / 2, 2);
+  });
+
+  it("the Thunder Bucket blast sums its pellets into one hit and spends one shell", () => {
+    const gun = loadout("barbarian", "light", [["blunderbuss", "blunderbuss"]]);
+    const s = fightingSim(gun, dummy("none"), 2.5);
+    const t = Math.ceil(ITEMS.blunderbuss.tap.windup / DT) + 3;
+    const out = runCollect(s, t, (k) => [input({ buttons: k === 0 ? BTN.RIGHT : 0 })]);
+    const h = out.events.filter((e) => e.type === "hit");
+    expect(h).toHaveLength(1);
+    expect((h[0] as { damage: number }).damage).toBeGreaterThan(ITEMS.blunderbuss.tap.kind === "scatter" ? 8 : 0);
+    expect(out.state.fighters[0]?.ammo.blunderbuss?.mag).toBe(1);
+  });
+
+  it("each gun keeps its own magazine", () => {
+    const kit = loadout("rogue", "light", [
+      ["pistol", "dagger"],
+      ["arquebus", "arquebus"],
+    ]);
+    const s = fightingSim(kit, dummy(), 8);
+    expect(s.fighters[0]?.ammo.pistol?.mag).toBe(6);
+    expect(s.fighters[0]?.ammo.arquebus?.mag).toBe(1);
+  });
+
+  it("Frost bolts chill, Fire bolts burn, Storm bolts hit poise harder", () => {
+    const hitWith = (school: "fire" | "frost" | "storm" | "arcane") => {
+      const sorc = { ...loadout("sorcerer", "light", [[null, "staff"]]), school };
+      const s = fightingSim(sorc, dummy("none"), 4);
+      const t = Math.ceil((ITEMS.staff.tap.windup + 0.4) / DT);
+      return run(s, t, (k) => [input({ buttons: k === 0 ? BTN.RIGHT : 0 })]).fighters[1];
+    };
+    expect(hitWith("frost")?.chill).toBeGreaterThan(0);
+    expect(hitWith("fire")?.burn).not.toBeNull();
+    const storm = hitWith("storm");
+    const arcane = hitWith("arcane");
+    expect((storm?.maxPoise ?? 0) - (storm?.poise ?? 0)).toBeGreaterThan(
+      (arcane?.maxPoise ?? 0) - (arcane?.poise ?? 0),
+    );
   });
 });

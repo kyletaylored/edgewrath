@@ -1,5 +1,5 @@
 import { Color3, type Mesh, MeshBuilder, type Scene, StandardMaterial, Vector3 } from "@babylonjs/core";
-import { BODY_RADIUS, ITEMS } from "@edgewrath/content";
+import { BODY_RADIUS, ITEMS, SPELL_SCHOOLS, type SpellSchool } from "@edgewrath/content";
 import { type Fighter, type Projectile, rayCircle, type SimEvent } from "@edgewrath/sim";
 import type { Pose } from "./CameraRig.js";
 
@@ -21,6 +21,9 @@ function emissive(scene: Scene, name: string, c: Color3, alpha = 1): StandardMat
   return m;
 }
 
+/** Spell bolts, beams and gun tracers fly at chest height on the KayKit proportions. */
+const CHEST = 0.85;
+
 /** Projectiles, beams, tracers and impact effects. */
 export class Fx {
   private bolts = new Map<number, Mesh>();
@@ -33,6 +36,8 @@ export class Fx {
   private transients: Transient[] = [];
   private beams = new Map<number, Mesh>();
   private beamMat: StandardMaterial;
+  private schoolBolt = new Map<SpellSchool, StandardMaterial>();
+  private schoolBeam = new Map<SpellSchool, StandardMaterial>();
 
   constructor(private scene: Scene) {
     this.boltMat = emissive(scene, "boltMat", new Color3(0.5, 0.7, 1));
@@ -42,25 +47,31 @@ export class Fx {
     this.parryMat = emissive(scene, "parryMat", new Color3(0.6, 0.9, 1), 0.7);
     this.blockMat = emissive(scene, "blockMat", new Color3(0.8, 0.8, 0.8), 0.8);
     this.beamMat = emissive(scene, "beamMat", new Color3(0.55, 0.75, 1), 0.75);
+    for (const s of Object.values(SPELL_SCHOOLS)) {
+      const c = Color3.FromHexString(s.color);
+      this.schoolBolt.set(s.id, emissive(scene, `bolt_${s.id}`, c));
+      this.schoolBeam.set(s.id, emissive(scene, `beam_${s.id}`, c, 0.75));
+    }
   }
 
-  syncProjectiles(list: ReadonlyArray<Pick<Projectile, "id" | "x" | "z">>): void {
+  /** Bolts fly at chest height on the KayKit proportions (their hands sit ~0.5 m up, heads ~1.4 m). */
+  syncProjectiles(list: ReadonlyArray<Pick<Projectile, "id" | "x" | "z" | "school">>): void {
     const seen = new Set<number>();
     for (const p of list) {
       seen.add(p.id);
       let m = this.bolts.get(p.id);
       if (!m) {
         m = MeshBuilder.CreateSphere(`bolt${p.id}`, { diameter: 0.32, segments: 4 }, this.scene);
-        m.material = this.boltMat;
+        m.material = (p.school && this.schoolBolt.get(p.school)) || this.boltMat;
         m.isPickable = false;
         this.bolts.set(p.id, m);
       }
-      m.position.set(p.x, 1.35, p.z);
+      m.position.set(p.x, CHEST, p.z);
       m.rotation.y += 0.3;
     }
     for (const [id, m] of this.bolts) {
       if (!seen.has(id)) {
-        this.burst(m.position.clone(), this.boltMat, 5, 0.25);
+        this.burst(m.position.clone(), (m.material as StandardMaterial) ?? this.boltMat, 5, 0.25);
         m.dispose();
         this.bolts.delete(id);
       }
@@ -68,7 +79,11 @@ export class Fx {
   }
 
   /** Beams are derived from fighter action state, so they render identically on every client. */
-  syncBeams(fighters: ReadonlyArray<Fighter>, poses: ReadonlyArray<Pose>): void {
+  syncBeams(
+    fighters: ReadonlyArray<Fighter>,
+    poses: ReadonlyArray<Pose>,
+    handOf: (id: number, hand: 0 | 1) => Vector3 | null = () => null,
+  ): void {
     for (const f of fighters) {
       const a = f.action;
       const pose = poses[f.id];
@@ -80,10 +95,11 @@ export class Fx {
       }
       if (!m) {
         m = MeshBuilder.CreateCylinder(`beam${f.id}`, { diameter: 0.18, height: 1, tessellation: 6 }, this.scene);
-        m.material = this.beamMat;
         m.isPickable = false;
         this.beams.set(f.id, m);
       }
+      const school = f.loadout.cls === "sorcerer" ? (f.loadout.school ?? "arcane") : null;
+      m.material = (school && this.schoolBeam.get(school)) || this.beamMat;
       const def = ITEMS[a.item].hold;
       const range = def.kind === "beam" ? def.range : 25;
       const dx = Math.sin(pose.face);
@@ -96,9 +112,16 @@ export class Fx {
         if (t >= 0) len = Math.min(len, t);
       }
       m.setEnabled(true);
-      m.scaling.set(a.meta === "twin" ? 1.8 : 1 + Math.sin(performance.now() / 30) * 0.15, len, 1);
-      m.position.set(pose.x + dx * (len / 2 + 0.4), 1.35, pose.z + dz * (len / 2 + 0.4));
-      m.rotation.set(Math.PI / 2, pose.face, 0);
+      // From the casting hand (not the head) to chest height at the far end.
+      const from = handOf(f.id, a.hand) ?? new Vector3(pose.x + dx * 0.4, CHEST, pose.z + dz * 0.4);
+      const to = new Vector3(pose.x + dx * len, CHEST, pose.z + dz * len);
+      const span = to.subtract(from);
+      const l = span.length();
+      m.scaling.set(a.meta === "twin" ? 1.8 : 1 + Math.sin(performance.now() / 30) * 0.15, l, 1);
+      m.position.copyFrom(from.add(span.scale(0.5)));
+      // The cylinder's axis is +Y; aim it along the span.
+      m.rotationQuaternion = null;
+      m.rotation.set(Math.acos(Math.max(-1, Math.min(1, span.y / l))), Math.atan2(span.x, span.z), 0);
     }
   }
 
@@ -110,12 +133,12 @@ export class Fx {
         m.material = this.tracerMat;
         m.isPickable = false;
         m.scaling.z = len;
-        m.position.set((e.x + e.tx) / 2, 1.35, (e.z + e.tz) / 2);
+        m.position.set((e.x + e.tx) / 2, CHEST, (e.z + e.tz) / 2);
         m.rotation.y = Math.atan2(e.tx - e.x, e.tz - e.z);
         this.transients.push({ mesh: m, life: 0.08, max: 0.08 });
         const flash = MeshBuilder.CreateSphere("muzzle", { diameter: 0.25, segments: 3 }, this.scene);
         flash.material = this.critMat;
-        flash.position.set(e.x + Math.sin(m.rotation.y) * 0.8, 1.35, e.z + Math.cos(m.rotation.y) * 0.8);
+        flash.position.set(e.x + Math.sin(m.rotation.y) * 0.8, CHEST, e.z + Math.cos(m.rotation.y) * 0.8);
         this.transients.push({ mesh: flash, life: 0.06, max: 0.06, grow: 6 });
         break;
       }

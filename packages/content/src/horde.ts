@@ -224,7 +224,12 @@ export interface BlessingDef {
 }
 
 export const BLESSINGS: Record<BlessingId, BlessingDef> = {
-  beeBolts: { id: "beeBolts", name: "Bee Bolts", text: "Your projectiles become slightly homing bees.", homing: true },
+  beeBolts: {
+    id: "beeBolts",
+    name: "Bee Bolts",
+    text: "Your bolts become homing bees that curve into the nearest foe.",
+    homing: true,
+  },
   bigHead: {
     id: "bigHead",
     name: "Big Head Mode",

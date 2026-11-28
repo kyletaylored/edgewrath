@@ -1,5 +1,15 @@
 /** MVP hand items (PRD §3.4 / §6.4). */
-export type PlayerItemId = "sword" | "axe" | "greataxe" | "shield" | "staff" | "pistol" | "dagger" | "lute";
+export type PlayerItemId =
+  | "sword"
+  | "axe"
+  | "greataxe"
+  | "shield"
+  | "staff"
+  | "pistol"
+  | "blunderbuss"
+  | "arquebus"
+  | "dagger"
+  | "lute";
 /** Horde-only weapons (never sold, never equippable by players). */
 export type EnemyItemId =
   | "boneBlade"
@@ -61,7 +71,19 @@ export interface FanAction extends Timed {
   spread: number;
 }
 
-export type ItemAction = MeleeAction | ProjectileAction | BeamAction | HitscanAction | FanAction;
+/** A shotgun blast: `pellets` rays at once across a cone; each target takes damage per pellet that lands. */
+export interface ScatterAction extends Timed {
+  kind: "scatter";
+  /** Damage and poise per pellet. */
+  damage: number;
+  poise: number;
+  pellets: number;
+  /** Full cone width (radians). */
+  spread: number;
+  range: number;
+}
+
+export type ItemAction = MeleeAction | ProjectileAction | BeamAction | HitscanAction | FanAction | ScatterAction;
 
 export interface ItemDef {
   id: ItemId;
@@ -172,6 +194,50 @@ export const ITEMS: Record<ItemId, ItemDef> = {
       recovery: 0.45,
       stamina: 18,
     },
+  },
+
+  blunderbuss: {
+    id: "blunderbuss",
+    name: "The Thunder Bucket",
+    flavor: "A Contraption that fires a fistful of scrap. Accuracy is a suggestion; the cone is a promise.",
+    category: "contraption",
+    twoHanded: true,
+    blocksAsShield: false,
+    ammo: { magazine: 2, perRound: 8, reload: 2.4 },
+    // Wind-ups stay ≥ 0.4 s so the blast can be parried (MIN_RANGED_REACTION).
+    tap: {
+      kind: "scatter",
+      damage: 4,
+      poise: 5,
+      pellets: 7,
+      spread: (24 * Math.PI) / 180,
+      range: 9,
+      windup: 0.45,
+      recovery: 0.55,
+      stamina: 14,
+    },
+    hold: {
+      kind: "scatter",
+      damage: 4,
+      poise: 6,
+      pellets: 11,
+      spread: (34 * Math.PI) / 180,
+      range: 7,
+      windup: 0.75,
+      recovery: 0.8,
+      stamina: 24,
+    },
+  },
+  arquebus: {
+    id: "arquebus",
+    name: "The Long Argument",
+    flavor: "A Contraption with a barrel longer than most conversations. Ends them, too.",
+    category: "contraption",
+    twoHanded: true,
+    blocksAsShield: false,
+    ammo: { magazine: 1, perRound: 6, reload: 2.8 },
+    tap: { kind: "hitscan", damage: 20, poise: 26, range: 40, windup: 0.6, recovery: 0.4, stamina: 12 },
+    hold: { kind: "hitscan", damage: 34, poise: 45, range: 45, windup: 1.1, recovery: 0.5, stamina: 22 },
   },
 
   dagger: {

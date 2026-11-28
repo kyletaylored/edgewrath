@@ -44,7 +44,15 @@ function preferredRange(f: Fighter): { hand: Hand; range: number } {
     const item = handItem(f, h);
     if (!item) continue;
     const t = item.tap;
-    const r = t.kind === "melee" ? t.reach + 0.6 : t.kind === "projectile" || t.kind === "hitscan" ? 9 : 2;
+    // Scatterguns want to be close enough for most pellets to land.
+    const r =
+      t.kind === "melee"
+        ? t.reach + 0.6
+        : t.kind === "projectile" || t.kind === "hitscan"
+          ? 9
+          : t.kind === "scatter"
+            ? Math.min(5, t.range * 0.6)
+            : 2;
     if (h === 1 || r > best.range) best = { hand: h, range: r };
     if (h === 1 && f.loadout.enemy) return best; // enemies lead with their main hand
     if (item.category === "focus" || item.category === "contraption") return { hand: h, range: r };

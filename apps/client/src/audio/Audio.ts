@@ -18,6 +18,7 @@ export type Cue =
   | "guardBreak"
   | "ko"
   | "pistol"
+  | "blast"
   | "bow"
   | "spell"
   | "breath"
@@ -405,6 +406,11 @@ export class GameAudio {
       case "ko":
         this.tone(t, d, { f0: 95, f1: 30, dur: 0.7, gain: 0.85 * g });
         this.noise(t, d, { filter: "lowpass", f0: 900, f1: 100, dur: 0.45, gain: 0.5 * g });
+        break;
+      case "blast":
+        // Scattergun: a deeper, wider boom than the pistol.
+        this.noise(t, d, { filter: "lowpass", f0: 5000, f1: 220, dur: 0.45, gain: 0.85 * g, attack: 0.001 });
+        this.tone(t, this.shaped(d), { type: "square", f0: 110, f1: 32, dur: 0.16, gain: 0.45 * g });
         break;
       case "pistol":
         this.noise(t, d, { filter: "lowpass", f0: 7000, f1: 350, dur: 0.28, gain: 0.7 * g, attack: 0.001 });

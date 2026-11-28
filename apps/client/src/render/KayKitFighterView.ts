@@ -25,6 +25,8 @@ export interface FighterViewLike {
   update(dt: number, f: Fighter, pose: Pose): void;
   playFumble(): void;
   flinch(): void;
+  /** World position of a hand, for spell and muzzle origins. */
+  handPosition(hand: 0 | 1): Vector3;
   dispose(): void;
 }
 
@@ -41,6 +43,16 @@ const ITEM_MODEL_FOR: Partial<Record<ItemId, ItemModelKey>> = {
   bossCleaver: "skeletonAxe",
   boneStaff: "skeletonStaff",
 };
+
+/**
+ * Grip orientation. KayKit's two hand slots are 180° rotations of each other about the grip (measured: the
+ * slot's local X points up in the left hand and down in the right). Item models are authored for the left
+ * slot, so anything with a front and back along X (an axe head, a cleaver) points backwards at the wielder
+ * in the right hand unless it is turned around the grip. Shields are the exception: their face should mirror
+ * outward, which the slots already do. When adding a weapon model, check it in BOTH hands and add it here
+ * if its right-hand pose is backwards (see CLAUDE.md, "Weapons").
+ */
+const FLIP_IN_RIGHT_HAND = new Set<ItemModelKey>(["axe", "greataxe", "skeletonAxe"]);
 
 /** Height the KayKit rigs are scaled to (meters). */
 const TARGET_HEIGHT = 1.85;
@@ -63,6 +75,9 @@ export class KayKitFighterView implements FighterViewLike {
   private root: TransformNode;
   /** Parent of the model at hip height, so a dodge roll can tumble the whole body around its middle. */
   private pivot: TransformNode;
+  /** The rig's head bone node; Big Head Mode scales it after animations run. */
+  private headBone: TransformNode | null = null;
+  private bigHead = false;
   private groups = new Map<string, AnimationGroup>();
   private current: Playing | null = null;
   private handslots: [TransformNode | null, TransformNode | null] = [null, null];
@@ -80,6 +95,7 @@ export class KayKitFighterView implements FighterViewLike {
   private baseScale = 1;
   private armorKey = "";
   private deadT = 0;
+  private disposers: (() => void)[] = [];
 
   constructor(
     private scene: Scene,
@@ -109,6 +125,12 @@ export class KayKitFighterView implements FighterViewLike {
     const descendants = root.getDescendants(false);
     const find = (n: string) => descendants.find((d) => d.name === `${prefix}${n}`) as TransformNode | undefined;
     this.handslots = [find("handslot.l") ?? null, find("handslot.r") ?? null];
+    this.headBone = find("head") ?? null;
+    // Animation clips write bone transforms every frame, so the Big Head scale goes on afterwards.
+    const obs = scene.onAfterAnimationsObservable.add(() => {
+      if (this.headBone) this.headBone.scaling.setAll(this.bigHead ? 1.9 : 1);
+    });
+    this.disposers.push(() => scene.onAfterAnimationsObservable.remove(obs));
 
     // Hide the props baked into the character file (we attach our own items) and collect body materials.
     const builtInProps = /(_Axe|Axe_|Shield|Mug|Spellbook|Wand|Staff|Crossbow|Blade|Quiver|Sword|Knife|Throwable)/i;
@@ -202,6 +224,10 @@ export class KayKitFighterView implements FighterViewLike {
         const node = inst.rootNodes[0] as TransformNode | undefined;
         if (node) {
           node.parent = slot; // item models are authored in rig units; the slot carries the rig scale
+          if (hand === 1 && mk && FLIP_IN_RIGHT_HAND.has(mk)) {
+            node.rotationQuaternion = null;
+            node.rotation.y = Math.PI;
+          }
           for (const m of node.getChildMeshes(false)) {
             m.isPickable = false;
             this.shadows.addShadowCaster(m);
@@ -210,7 +236,7 @@ export class KayKitFighterView implements FighterViewLike {
         }
         this.items[hand] = inst;
       } else {
-        this.items[hand] = this.proceduralItem(slot, id);
+        this.items[hand] = this.proceduralItem(slot, id, hand);
       }
     };
     if (l?.twoHanded) {
@@ -222,7 +248,12 @@ export class KayKitFighterView implements FighterViewLike {
   }
 
   /** Items with no KayKit model (the pistol Contraption) are built from primitives. */
-  private proceduralItem(slot: TransformNode, id: ItemId): TransformNode {
+  /**
+   * Items with no KayKit model, built from primitives in hand-slot space. Slot +Y points forward in every pose
+   * (measured in Idle and the ranged Aiming/Shoot clips), so barrels and necks run along +Y. Slot X is up in the
+   * left hand and down in the right, so "up" is mirrored per hand.
+   */
+  private proceduralItem(slot: TransformNode, id: ItemId, hand: 0 | 1): TransformNode {
     const scene = this.scene;
     const node = MeshBuilder.CreateBox(`${slot.name}_${id}`, { size: 0.001 }, scene);
     node.isVisible = false;
@@ -255,15 +286,58 @@ export class KayKitFighterView implements FighterViewLike {
         0.06,
         0.42,
       );
-    } else if (id === "pistol") {
+    } else if (id === "blunderbuss" || id === "arquebus" || id === "pistol") {
+      const up = hand === 0 ? 1 : -1;
+      const long = id === "arquebus";
+      const len = id === "pistol" ? 0.34 : long ? 1.0 : 0.6;
+      const bore = id === "pistol" ? 0.06 : long ? 0.05 : 0.07;
+      // Barrel forward along +Y, sitting just above the grip.
       add(
-        MeshBuilder.CreateBox(`${node.name}_barrel`, { width: 0.06, height: 0.07, depth: 0.34 }, scene),
+        MeshBuilder.CreateCylinder(`${node.name}_barrel`, { height: len, diameter: bore, tessellation: 10 }, scene),
         dark,
+        up * 0.06,
+        len / 2 + 0.04,
         0,
-        0.08,
-        0.16,
       );
-      add(MeshBuilder.CreateBox(`${node.name}_grip`, { width: 0.05, height: 0.16, depth: 0.08 }, scene), wood, 0, 0, 0);
+      if (id === "blunderbuss") {
+        add(
+          MeshBuilder.CreateCylinder(
+            `${node.name}_bell`,
+            { height: 0.14, diameterTop: 0.17, diameterBottom: 0.07, tessellation: 12 },
+            scene,
+          ),
+          dark,
+          up * 0.06,
+          len + 0.1,
+          0,
+        );
+      }
+      if (id === "pistol") {
+        add(
+          MeshBuilder.CreateCylinder(`${node.name}_drum`, { height: 0.08, diameter: 0.1, tessellation: 6 }, scene),
+          dark,
+          up * 0.06,
+          0.08,
+          0,
+        );
+      } else {
+        // Stock runs back from the grip, dropping a little below the barrel line.
+        add(
+          MeshBuilder.CreateBox(`${node.name}_stock`, { width: 0.1, height: long ? 0.5 : 0.36, depth: 0.07 }, scene),
+          wood,
+          -up * 0.01,
+          long ? -0.2 : -0.12,
+          0,
+        );
+      }
+      // Grip hangs down from the barrel into the fist.
+      add(
+        MeshBuilder.CreateBox(`${node.name}_grip`, { width: 0.14, height: 0.07, depth: 0.05 }, scene),
+        wood,
+        -up * 0.02,
+        0,
+        0,
+      );
     } else {
       add(
         MeshBuilder.CreateBox(`${node.name}_blade`, { width: 0.06, height: 0.9, depth: 0.03 }, scene),
@@ -281,11 +355,17 @@ export class KayKitFighterView implements FighterViewLike {
     this.fumbleT = 0.7;
   }
 
+  handPosition(hand: 0 | 1): Vector3 {
+    const slot = this.handslots[hand] ?? this.handslots[1] ?? this.handslots[0];
+    return slot ? slot.getAbsolutePosition().clone() : this.root.getAbsolutePosition().add(new Vector3(0, 0.8, 0));
+  }
+
   flinch(): void {
     this.flinchT = 0.3;
   }
 
   update(dt: number, f: Fighter, pose: Pose): void {
+    this.bigHead = !!f.loadout.blessings?.includes("bigHead");
     (this as { fighter: Fighter }).fighter = f;
     this.time += dt;
     this.syncItems(f);
@@ -377,7 +457,7 @@ export class KayKitFighterView implements FighterViewLike {
       else this.play("Blocking", true);
     } else if (f.taunt > 0) {
       this.play(this.groups.has("Taunt") ? "Taunt" : "Cheer", true);
-    } else if (f.ammo.reload > 0 && (handItem(f, 0)?.ammo || handItem(f, 1)?.ammo)) {
+    } else if ([handItem(f, 0), handItem(f, 1)].some((it) => it?.ammo && (f.ammo[it.id]?.reload ?? 0) > 0)) {
       this.play("1H_Ranged_Reload", true);
     } else if (speed > 0.4) {
       const locked = f.lockTarget >= 0;
@@ -410,5 +490,6 @@ export class KayKitFighterView implements FighterViewLike {
     for (const it of this.items) it?.dispose();
     this.inst.dispose();
     this.pivot.dispose();
+    for (const d of this.disposers) d();
   }
 }

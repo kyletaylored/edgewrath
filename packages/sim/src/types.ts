@@ -8,10 +8,17 @@ import type {
   MaterialId,
   Metamagic,
   MythicId,
+  SpellSchool,
   TraitId,
 } from "@edgewrath/content";
 
 export type Hand = 0 | 1; // 0 = left, 1 = right
+
+export interface AmmoState {
+  mag: number;
+  reserve: number;
+  reload: number;
+}
 
 export interface FighterLoadout {
   cls: ClassId;
@@ -28,6 +35,8 @@ export interface FighterLoadout {
   tint?: number;
   /** Mythic material of the worn armor (e.g. Dragonscale). */
   armorMythic?: MythicId;
+  /** Sorcerer magic school (focus items only). Defaults to Arcane. */
+  school?: SpellSchool;
   /** Horde run blessings (temporary, this run only). */
   blessings?: BlessingId[];
   /** Horde enemies: stats come from the enemy definition instead of the class. */
@@ -38,7 +47,7 @@ export interface FighterLoadout {
   ranked?: boolean;
 }
 
-export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan";
+export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan" | "scatter";
 
 export interface ActionState {
   hand: Hand;
@@ -123,7 +132,8 @@ export interface Fighter {
   lockTarget: number;
   prevButtons: number;
   prevSwap: number;
-  ammo: { mag: number; reserve: number; reload: number };
+  /** Ammo per Contraption carried (each gun has its own magazine and reserve). */
+  ammo: Partial<Record<ItemId, AmmoState>>;
   rage: number;
   rageActive: number;
   combatTimer: number;
@@ -142,6 +152,8 @@ export interface Fighter {
   sneakT: number;
   smokeCd: number;
   poison: { dps: number; t: number }[];
+  /** Frost: seconds of chill left (slower movement). */
+  chill: number;
   /** Seconds this fighter can't lock on (smoke bomb). */
   lockout: number;
   /** Ability-button hold timer (-1 idle, -2 consumed) for tap/hold class abilities. */
@@ -167,6 +179,8 @@ export interface Projectile {
   damage: number;
   poise: number;
   dmgMul: number;
+  /** Magic school of a spell bolt, for its on-hit rider. */
+  school?: SpellSchool;
 }
 
 export type MatchPhase = "countdown" | "fighting" | "roundEnd" | "matchEnd";

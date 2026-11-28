@@ -90,7 +90,7 @@ describe("protocol validation", () => {
     const m = decodeClient(
       encode({ t: "input", frames: [{ seq: 5, mx: 9999, my: -9999, yaw: -4, buttons: 1023, swap: 9 }] }),
     );
-    expect(m).toEqual({ t: "input", frames: [{ seq: 5, mx: 127, my: -127, yaw: 0, buttons: 127, swap: 4 }] });
+    expect(m).toEqual({ t: "input", frames: [{ seq: 5, mx: 127, my: -127, yaw: 0, buttons: 255, swap: 4 }] });
   });
 
   it("rejects unknown classes and strips client-claimed tiers and traits", () => {

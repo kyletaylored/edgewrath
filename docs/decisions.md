@@ -284,6 +284,20 @@ in-game debug overlay.
   production deploys were tagged retroactively (v0.4.0 first production, v0.5.0 the UI restyle, v0.6.0 audio; v0.1.0
   to v0.3.0 mark M1/M2, M3 and M4). `scripts/release.mjs` cuts releases and guards `deploy:production`. Vite injects
   `__BUILD__` (version, commits past the tag, sha, dirty flag, build time) and the menus show it at the bottom right.
+- **D-089** Camera-facing aim: human inputs set `BTN.AIM` (bit 128), and with no lock-on the sim turns the fighter to
+  the input's camera yaw (AI inputs don't set it, so the AI keeps facing its movement). The crosshair projects a
+  point 12 m along the facing, not the screen center, because the camera sits over the shoulder.
+- **D-090** Ammo is per Contraption (`fighter.ammo[itemId]`). New action kind `scatter`: pellets cast across a cone
+  at once, and pellets landing on one target sum into a single hit (one d20, one parry check). Thunder Bucket and
+  Long Argument are two-handed, classless, and keep wind-ups of at least 0.45 s to stay parryable.
+- **D-091** Sorcerer magic school is stored in the character's appearance JSON (no migration), validated server-side,
+  and resolved into the loadout as `school`. Riders apply to spell hits only (focus items in a Sorcerer's hands):
+  Arcane +10% damage, Fire 3 burn over 1.5 s, Frost −30% move speed for 1.5 s, Storm ×1.6 poise.
+- **D-092** Grip orientation: KayKit hand slots are 180° apart about the grip; item models are authored for the left
+  slot. Front-and-back models (axes) are turned around the grip in the right hand (`FLIP_IN_RIGHT_HAND`); shields
+  aren't. Procedural guns run along slot +Y with "up" mirrored per hand.
+- **D-093** The field guide (/docs) is a second Vite page rendered from `@edgewrath/content`, with world prose in
+  `content/src/lore.ts`. CLAUDE.md requires keeping it in sync with content changes.
 
 ## M1 acceptance status
 

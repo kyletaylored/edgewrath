@@ -25,6 +25,8 @@ import {
   rotationFor,
   SELL_BACK,
   type ShopEntry,
+  SPELL_SCHOOL_IDS,
+  type SpellSchool,
   STARTER_ITEMS,
   STARTING_GOLD,
   skillPoints,
@@ -85,6 +87,8 @@ export interface CharacterRow {
 
 export interface Appearance {
   tint: number;
+  /** Sorcerer magic school, chosen at creation. */
+  school?: SpellSchool;
 }
 
 export function newId(prefix: string): string {
@@ -241,12 +245,16 @@ export function validateNewCharacter(raw: unknown): NewCharacter {
     throw new GameError(400, "Unknown armor weight.");
   const a = (r.appearance ?? {}) as Record<string, unknown>;
   const tint = typeof a.tint === "number" && Number.isInteger(a.tint) ? Math.max(0, Math.min(7, a.tint)) : 0;
+  const school =
+    r.cls === "sorcerer" && typeof a.school === "string" && SPELL_SCHOOL_IDS.includes(a.school as SpellSchool)
+      ? (a.school as SpellSchool)
+      : undefined;
   return {
     name,
     cls: r.cls as ClassId,
     trait: r.trait as TraitId,
     armor: r.armor as ArmorChoice,
-    appearance: { tint },
+    appearance: school ? { tint, school } : { tint },
   };
 }
 
@@ -480,10 +488,17 @@ export function resolveLoadout(
     tiers,
     armorTier: armorRow?.tier ?? 0,
     ...(armorRow?.material && armorRow.material in MYTHIC ? { armorMythic: armorRow.material as MythicId } : {}),
-    tint: c.appearance ? ((JSON.parse(c.appearance) as Appearance).tint ?? 0) : 0,
+    ...appearanceFields(c.class, c.appearance),
     skills: opts.ranked ? parseSkills(c.skills).ranked : parseSkills(c.skills).casual,
     ...(opts.ranked ? { ranked: true } : {}),
   };
+}
+
+/** Tint and (for Sorcerers) magic school from a stored appearance JSON. */
+function appearanceFields(cls: ClassId, raw: string | undefined): { tint: number; school?: SpellSchool } {
+  const a = raw ? (JSON.parse(raw) as Partial<Appearance>) : {};
+  const school = cls === "sorcerer" && a.school && SPELL_SCHOOL_IDS.includes(a.school) ? a.school : undefined;
+  return { tint: a.tint ?? 0, ...(school ? { school } : {}) };
 }
 
 // ---------------------------------------------------------------- shop

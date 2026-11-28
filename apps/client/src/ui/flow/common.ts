@@ -90,6 +90,8 @@ function actionLine(label: string, a: ItemAction, mul: number): string {
       return `<tr><th>${label}</th><td>Shot ${d(a.damage)} dmg · ${a.range} m</td><td>${ms(a.windup)} wind-up</td></tr>`;
     case "fan":
       return `<tr><th>${label}</th><td>Fan the hammer: whole mag in ${a.duration} s</td><td>${d(a.damage)} per shot</td></tr>`;
+    case "scatter":
+      return `<tr><th>${label}</th><td>Blast ${a.pellets} × ${d(a.damage)} dmg · ${a.range} m cone</td><td>${ms(a.windup)} wind-up</td></tr>`;
   }
 }
 
@@ -162,6 +164,8 @@ export const ITEM_ICON: Record<ItemId, string> = {
   shield: icon("shield"),
   staff: icon("wand"),
   pistol: icon("pistol"),
+  blunderbuss: icon("blunderbuss"),
+  arquebus: icon("arquebus"),
   dagger: icon("dagger"),
   lute: icon("lute"),
 };

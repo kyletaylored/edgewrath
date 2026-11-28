@@ -12,11 +12,24 @@ import {
   SORCERY,
   TICK_DT,
 } from "@edgewrath/content";
-import { type Fighter, type HordeState, handItem, hasContraption, type MatchState } from "@edgewrath/sim";
+import { type Fighter, type HordeState, handItem, heldContraption, type MatchState } from "@edgewrath/sim";
 import type { Device } from "../input/InputManager.js";
 import { prompt } from "../input/prompts.js";
 import { ITEM_ICON } from "./flow/common.js";
-import { icon } from "./icons.js";
+import { type IconName, icon } from "./icons.js";
+
+/** One icon per blessing, shared by the picker and the active-blessing badges. */
+export const BLESSING_ICON: Record<string, IconName> = {
+  beeBolts: "bug",
+  bigHead: "brain",
+  caffeinated: "coffee",
+  glassCannon: "bomb",
+  vampireLite: "droplet",
+  bouncyCastle: "castle",
+  spicy: "flame",
+  snackBreak: "cookie",
+};
+const CONTROLS_SEEN_KEY = "edgewrath.controlsSeen";
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -85,11 +98,11 @@ class Bar {
 const ITEM_ID = new Map<unknown, ItemId>((Object.keys(ITEMS) as ItemId[]).map((k) => [ITEMS[k], k]));
 
 const ABILITY_HINT: Record<string, string> = {
-  barbarian: "Rage (when full)",
-  sorcerer: "Cycle metamagic",
-  bard: "Mockery, hold for Anthem",
-  paladin: "Arm Smite, hold to heal",
-  rogue: "Smoke bomb",
+  barbarian: "Rage (when the bar is full)",
+  sorcerer: "Cycle metamagic: Quicken, Twin, Empower",
+  bard: "Tap: Mockery (2) · hold: Anthem (3). Hit on the beat for Inspiration",
+  paladin: "Tap: arm Smite · hold: Lay on Hands (once a round)",
+  rogue: "Smoke bomb. Sneak attack after a dodge, a parry or from behind",
 };
 
 export class Hud {
@@ -113,6 +126,7 @@ export class Hud {
   private controls: HTMLDivElement;
   private status: HTMLDivElement;
   private reticle: HTMLDivElement;
+  private crosshair: HTMLDivElement;
   private foeBox: HTMLDivElement;
   private hordeMode = false;
   private blessingBox: HTMLDivElement;
@@ -121,6 +135,9 @@ export class Hud {
   private onPick: (n: number) => void = () => {};
   private device: Device = "kbm";
   private controlsKey = "";
+  private controlsChip: HTMLDivElement;
+  private controlsOpen = false;
+  private controlsUntil = 0;
   private announceText = "";
   private announceUntil = 0;
 
@@ -160,15 +177,41 @@ export class Hud {
     this.ammo = el("div", "ammo hud-plate", handsRow);
 
     this.controls = el("div", "hud-controls", root);
+    this.controls.hidden = true;
+    this.controlsChip = el("div", "controls-chip", root);
+    // H toggles the full controls list; it opens by itself for a few seconds on a player's first match.
+    window.addEventListener("keydown", (e) => {
+      if (e.code !== "KeyH" || e.repeat || this.root.hidden) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      this.controlsOpen = !this.controlsOpen;
+      this.controlsUntil = 0;
+      this.syncControls();
+    });
     this.reticle = el("div", "reticle", root);
+    this.crosshair = el("div", "crosshair", root);
+    this.crosshair.hidden = true;
     this.blessingBox = el("div", "blessing-pick", root);
     this.blessingBox.hidden = true;
-    this.blessed = el("div", "blessed", root);
+    this.blessed = el("div", "blessed", me);
     this.reticle.hidden = true;
   }
 
   setVisible(v: boolean): void {
     this.root.hidden = !v;
+    if (v && !localStorage.getItem(CONTROLS_SEEN_KEY)) {
+      localStorage.setItem(CONTROLS_SEEN_KEY, "1");
+      this.controlsUntil = performance.now() + 8000;
+    }
+    this.syncControls();
+  }
+
+  private syncControls(): void {
+    const open = this.controlsOpen || performance.now() < this.controlsUntil;
+    this.controls.hidden = !open;
+    const k = this.device === "kbm" ? "<kbd>H</kbd>" : "";
+    html(this.controlsChip, open ? `${k}Hide controls` : `${k}Controls`);
+    this.controlsChip.hidden = this.device !== "kbm" && !open;
   }
 
   setDevice(d: Device): void {
@@ -191,7 +234,8 @@ export class Hud {
     this.onPick = onPick;
     if (!h) {
       this.blessingBox.hidden = true;
-      this.blessed.textContent = "";
+      this.blessingKey = "";
+      html(this.blessed, "");
       return;
     }
     const wave = `Wave ${h.wave}`;
@@ -202,17 +246,27 @@ export class Hud {
       h.phase === "fighting" ? `${icon("skull")}${enemiesLeft}` : h.phase === "intro" ? `${Math.ceil(h.timer)}` : "",
     );
     html(this.wins[1], h.chosen.length ? `${icon("star")}${h.chosen.length}` : "");
-    const chips = h.chosen.map((b) => BLESSINGS[b].name).join(" · ");
-    if (this.blessed.textContent !== chips) this.blessed.textContent = chips;
+    // Active blessings: one badge each (repeat picks show a count), on the player's plate.
+    const counts = new Map<string, number>();
+    for (const b of h.chosen) counts.set(b, (counts.get(b) ?? 0) + 1);
+    html(
+      this.blessed,
+      [...counts]
+        .map(([b, n]) => {
+          const d = BLESSINGS[b as keyof typeof BLESSINGS];
+          return `<span class="bless" title="${d.text}">${icon(BLESSING_ICON[b] ?? "star")}${d.name}${n > 1 ? ` <i>×${n}</i>` : ""}</span>`;
+        })
+        .join(""),
+    );
 
     if (h.phase === "blessing") {
       const key = `${h.wave}:${h.choices.join(",")}`;
       if (key !== this.blessingKey) {
         this.blessingKey = key;
-        this.blessingBox.innerHTML = `<h3>Wave ${h.wave} cleared. Choose a blessing</h3><div class="cards">${h.choices
+        this.blessingBox.innerHTML = `<p class="bkicker">Wave ${h.wave} cleared</p><h3>Choose a blessing</h3><div class="cards">${h.choices
           .map(
             (b, i) =>
-              `<button class="bcard" data-n="${i + 1}"><kbd>${i + 1}</kbd><b>${BLESSINGS[b].name}</b><span>${BLESSINGS[b].text}</span></button>`,
+              `<button class="bcard" data-n="${i + 1}"><span class="bicon">${icon(BLESSING_ICON[b] ?? "star")}</span><kbd>${i + 1}</kbd><b>${BLESSINGS[b].name}</b><span class="btext">${BLESSINGS[b].text}</span></button>`,
           )
           .join("")}</div><p class="btimer"></p>`;
         for (const btn of this.blessingBox.querySelectorAll<HTMLButtonElement>(".bcard")) {
@@ -225,6 +279,16 @@ export class Hud {
     } else {
       this.blessingBox.hidden = true;
     }
+  }
+
+  /** Where free-aim attacks are heading (hidden while locked on, when the lock reticle takes over). */
+  setCrosshair(pos: { x: number; y: number } | null): void {
+    if (!pos) {
+      this.crosshair.hidden = true;
+      return;
+    }
+    this.crosshair.hidden = false;
+    this.crosshair.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
   }
 
   setReticle(pos: { x: number; y: number } | null): void {
@@ -274,10 +338,7 @@ export class Hud {
       const beat = 60 / INSPIRATION.bpm;
       const t = (tick * TICK_DT) % beat;
       const on = Math.min(t, beat - t) <= INSPIRATION.window;
-      html(
-        this.pips,
-        `<span class="beat ${on ? "on" : ""}"></span>Hit on the beat · tap ${ab} Mockery (2) · hold ${ab} Anthem (3)`,
-      );
+      html(this.pips, `<span class="beat ${on ? "on" : ""}"></span>Beat`);
     } else if (me.loadout.cls === "paladin") {
       const max = PALADIN.smiteCharges + 3;
       res.root.className = `meter res paladin ${me.smiteArmed ? "ready" : ""}`;
@@ -288,20 +349,19 @@ export class Hud {
         me.smiteArmed ? `Armed · ${me.smite} left` : `${me.smite} charges`,
         dt,
       );
-      this.pips.textContent = `Tap ${ab} to arm Smite · hold ${ab} for Lay on Hands${me.layUsed ? " (used)" : ""}`;
+      this.pips.textContent = me.layUsed ? "Lay on Hands used" : "";
     } else if (me.loadout.cls === "rogue") {
       const cd = me.smokeCd;
       res.root.className = `meter res rogue ${me.sneakT > 0 ? "ready" : ""}`;
       res.setName("Smoke bomb");
       res.set(ROGUE.smokeCooldown - cd, ROGUE.smokeCooldown, cd > 0 ? `${cd.toFixed(1)} s` : `Ready · ${ab}`, dt);
-      this.pips.textContent =
-        me.sneakT > 0 ? "Sneak attack ready" : "Sneak attack after a dodge or parry, or from behind";
+      this.pips.textContent = me.sneakT > 0 ? "Sneak attack ready" : "";
     } else {
       res.root.className = "meter res";
       res.setName("Sorcery");
       res.set(me.sp, SORCERY.max, `${me.sp} / ${SORCERY.max}`, dt);
       const meta = me.metamagic === "none" ? "none" : me.metamagic.charAt(0).toUpperCase() + me.metamagic.slice(1);
-      this.pips.textContent = `Metamagic: ${meta}${me.metamagic !== "none" ? ` (${SORCERY.cost[me.metamagic]} SP)` : ""} · ${ab} to cycle`;
+      this.pips.textContent = me.metamagic !== "none" ? `${meta} armed (${SORCERY.cost[me.metamagic]} SP)` : "";
     }
 
     const flags: string[] = [];
@@ -323,14 +383,22 @@ export class Hud {
       if (slot.dataset.key !== key) {
         slot.dataset.key = key;
         const id = item ? ITEM_ID.get(item) : undefined;
-        slot.innerHTML = `<kbd>${btn}</kbd>${id ? ITEM_ICON[id] : icon("hand")}<span>${name}</span><small>Set ${me.setIndex + 1} · tap or hold</small>`;
+        slot.innerHTML = `<kbd>${btn}</kbd>${id ? ITEM_ICON[id] : icon("hand")}<span>${name}</span>`;
+        slot.title = item ? `${item.name}: tap or hold` : "Empty hand";
       }
       slot.classList.toggle("busy", me.action?.hand === h);
     }
-    if (hasContraption(me)) {
+    // Ammo follows the Contraption in the current set (each gun has its own magazine).
+    const gun = heldContraption(me);
+    const ammo = gun ? me.ammo[gun.id] : undefined;
+    if (gun && ammo) {
       this.ammo.hidden = false;
-      const reload = me.ammo.reload > 0 ? `<small>Reloading ${me.ammo.reload.toFixed(1)} s</small>` : "";
-      html(this.ammo, `${icon("pistol")}${me.ammo.mag} / ${ITEMS.pistol.ammo?.magazine} · ${me.ammo.reserve}${reload}`);
+      const id = ITEM_ID.get(gun);
+      const reload = ammo.reload > 0 ? `<small>Reloading ${ammo.reload.toFixed(1)} s</small>` : "";
+      html(
+        this.ammo,
+        `${id ? ITEM_ICON[id] : icon("pistol")}${ammo.mag} / ${gun.ammo?.magazine} · ${ammo.reserve}${reload}`,
+      );
     } else {
       this.ammo.hidden = true;
     }
@@ -391,8 +459,13 @@ export class Hud {
       this.announcer.textContent = "";
     }
 
+    if (this.controlsUntil && performance.now() > this.controlsUntil) {
+      this.controlsUntil = 0;
+      this.syncControls();
+    }
     const ck = this.device + me.loadout.cls;
     if (ck !== this.controlsKey) {
+      this.syncControls();
       this.controlsKey = ck;
       const d = this.device;
       const rows: [string, string][] = [
@@ -406,6 +479,7 @@ export class Hud {
         [prompt(d, "swap"), "Swap item set"],
         [prompt(d, "taunt"), "Taunt"],
         [prompt(d, "pause"), "Pause"],
+        ["M", "Mute"],
       ];
       this.controls.innerHTML = rows.map(([k, v]) => `<div><kbd>${k}</kbd>${v}</div>`).join("");
     }

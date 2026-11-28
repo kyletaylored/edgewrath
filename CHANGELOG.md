@@ -11,6 +11,35 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+### Added
+
+- Camera-facing aim: your fighter faces where the camera points, so WASD strafes; a crosshair shows where ranged
+  attacks go.
+- Two new Contraptions: the Thunder Bucket (two-handed blunderbuss, a 7-pellet cone, 2 shells) and the Long
+  Argument (two-handed long gun, slow aimed shots up to 40 m). Every gun now keeps its own magazine.
+- Sorcerer magic schools, chosen at character creation: Arcane (+10% spell damage), Fire (burn), Frost (slow) and
+  Storm (+60% poise damage). Bolts and beams take the school's color.
+- Field guide at /docs: world background, rules, controls, every class with its skill tree, items, armor, traits,
+  blessings and enemies, read from the game's own data. Linked from the main menu.
+- Active blessings show as badges on the player plate; the blessing picker is a centered card with an icon per
+  blessing.
+
+### Changed
+
+- The in-match controls list is hidden behind a small H chip (it opens on its own for a few seconds in your first
+  match). Hand plates and class-resource lines are shorter; ability how-tos moved into the controls list.
+- The shop shows one row per item with a buy button per metal tier, instead of separate Iron and Steel rows.
+- Bee Bolts homes harder and is only offered to fighters who can fire bolts.
+
+### Fixed
+
+- Blessings and the horde HUD no longer carry over into the next match after quitting.
+- Big Head Mode now makes your head big.
+- The mouse is released as soon as a match ends, so the results screen is clickable without pressing Escape.
+- Axes (and other front-and-back weapons) no longer face the wielder in the right hand; guns point forward.
+- The camera no longer clips into the stands near the arena edge; it rises to look over the barrier.
+- Sorcerer beams come from the casting hand instead of the head; bolts and tracers fly at chest height.
+
 ## [0.7.1] - 2026-11-28
 
 ### Changed

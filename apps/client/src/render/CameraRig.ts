@@ -52,26 +52,24 @@ export class CameraRig {
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const cosP = Math.cos(this.pitch);
-    let dist = this.distance;
-    // Keep the camera inside the arena wall-ish so it doesn't clip into scenery.
-    const desired = new Vector3(
-      player.x - fx * dist * cosP,
-      this.height + Math.sin(this.pitch) * dist + 0.4,
-      player.z - fz * dist * cosP,
-    );
-    const r = Math.hypot(desired.x, desired.z);
-    const max = ARENA_RADIUS + 3;
-    if (r > max) {
-      dist *= max / r;
-      desired.x = player.x - fx * dist * cosP;
-      desired.z = player.z - fz * dist * cosP;
-    }
-
     // Over-the-right-shoulder offset so the player never hides a locked-on target.
     const rx = Math.cos(this.yaw);
     const rz = -Math.sin(this.yaw);
-    desired.x += rx * this.shoulder;
-    desired.z += rz * this.shoulder;
+    const desired = new Vector3(
+      player.x - fx * this.distance * cosP + rx * this.shoulder,
+      this.height + Math.sin(this.pitch) * this.distance + 0.4,
+      player.z - fz * this.distance * cosP + rz * this.shoulder,
+    );
+    // Stay inside the stands (they start at ARENA_RADIUS + 3.9). Clamp after the shoulder offset, which used to
+    // push the camera into the podium wall, and rise as the camera crosses the barrier so it looks over it.
+    const r = Math.hypot(desired.x, desired.z);
+    const max = ARENA_RADIUS + 2.4;
+    if (r > max) {
+      desired.x *= max / r;
+      desired.z *= max / r;
+    }
+    const past = Math.min(r, max) - (ARENA_RADIUS - 1);
+    if (past > 0) desired.y = Math.max(desired.y, 2.2 + past * 0.9);
 
     if (!this.initialized) {
       this.smoothPos.copyFrom(desired);

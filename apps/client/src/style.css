@@ -886,3 +886,142 @@ kbd {
 #hud:not([hidden]) ~ #build {
   display: none;
 }
+
+/* Free-aim crosshair: a small open cross, quiet until something is in it. */
+.crosshair {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--ink), var(--ink)) center top / 2px 6px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) center bottom / 2px 6px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) left center / 6px 2px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) right center / 6px 2px no-repeat;
+  opacity: 0.8;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+
+/* ---------- HUD diet: collapsed controls, compact hands, blessing badges ---------- */
+.controls-chip {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 8px;
+  background: rgba(18, 17, 15, 0.6);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.controls-chip kbd {
+  min-width: 22px;
+}
+.hud-controls {
+  bottom: 60px !important;
+}
+.hud-hands .hand {
+  grid-template-columns: auto auto 1fr !important;
+  min-width: 0 !important;
+  max-width: 220px;
+  padding: 6px 10px !important;
+}
+.hud-hands .hand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.res-row .pips:empty {
+  display: none;
+}
+.blessed {
+  position: static !important;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  text-align: left !important;
+  text-shadow: none !important;
+}
+.blessed:empty {
+  display: none;
+}
+.blessed .bless {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(242, 193, 78, 0.35);
+  background: rgba(242, 193, 78, 0.08);
+  color: var(--ink);
+  font-size: 12px;
+}
+.blessed .bless .ico {
+  width: 14px;
+  height: 14px;
+  color: var(--gold);
+}
+.blessed .bless i {
+  font: normal 500 11px var(--font-mono);
+  color: var(--gold);
+}
+
+/* Blessing picker: a proper moment. Big icon tiles, centered over the arena. */
+.blessing-pick {
+  top: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: min(900px, 94vw) !important;
+  padding: 28px !important;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+.blessing-pick .bkicker {
+  margin: 0 0 4px;
+  font: 500 12px var(--font-mono);
+  color: var(--gold);
+}
+.blessing-pick h3 {
+  font-size: 30px !important;
+  margin-bottom: 20px !important;
+}
+.blessing-pick .bcard {
+  position: relative;
+  padding: 20px !important;
+  gap: 10px !important;
+}
+.blessing-pick .bcard .bicon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  border: 1px solid rgba(242, 193, 78, 0.35);
+  background: rgba(242, 193, 78, 0.08);
+}
+.blessing-pick .bcard .bicon .ico {
+  width: 30px;
+  height: 30px;
+  color: var(--gold);
+}
+.blessing-pick .bcard kbd {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+.blessing-pick .bcard b {
+  font-size: 20px !important;
+}
+.blessing-pick .bcard .btext {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.blessing-pick .bcard:hover,
+.blessing-pick .bcard:focus-visible {
+  border-color: rgba(242, 193, 78, 0.6) !important;
+}

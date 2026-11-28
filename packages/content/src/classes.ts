@@ -32,6 +32,32 @@ export type Metamagic = "none" | "quicken" | "twin" | "empower";
 
 export const METAMAGIC_CYCLE: readonly Metamagic[] = ["none", "quicken", "twin", "empower"];
 
+/** Sorcerer magic schools: chosen at character creation, they color the magic and add one small rider. */
+export type SpellSchool = "arcane" | "fire" | "frost" | "storm";
+export const SPELL_SCHOOL_IDS: readonly SpellSchool[] = ["arcane", "fire", "frost", "storm"];
+export const SPELL_SCHOOLS: Record<SpellSchool, { id: SpellSchool; name: string; text: string; color: string }> = {
+  arcane: { id: "arcane", name: "Arcane", text: "Pure, reliable magic: +10% spell damage.", color: "#7fa8ff" },
+  fire: {
+    id: "fire",
+    name: "Fire",
+    text: "Spell hits set the target burning for 3 damage over 1.5 s.",
+    color: "#ff8a3d",
+  },
+  frost: {
+    id: "frost",
+    name: "Frost",
+    text: "Spell hits chill the target: −30% move speed for 1.5 s.",
+    color: "#9fe6ff",
+  },
+  storm: { id: "storm", name: "Storm", text: "Spell hits stagger harder: +60% poise damage.", color: "#c9a2ff" },
+};
+export const SCHOOL_TUNING = {
+  arcaneDamageMul: 1.1,
+  fireBurn: { damage: 3, duration: 1.5 },
+  frostChill: { duration: 1.5, speedMul: 0.7 },
+  stormPoiseMul: 1.6,
+} as const;
+
 export const SORCERY = {
   max: 6,
   start: 3,

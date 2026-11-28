@@ -62,7 +62,18 @@ export function priceOf(kind: ShopKind, tier: number): number {
   return (kind === "armor" ? ARMOR_PRICES : WEAPON_PRICES)[tier] ?? 0;
 }
 
-const HAND_ITEMS: ItemId[] = ["sword", "axe", "greataxe", "shield", "staff", "pistol", "dagger", "lute"];
+const HAND_ITEMS: ItemId[] = [
+  "sword",
+  "axe",
+  "greataxe",
+  "shield",
+  "staff",
+  "pistol",
+  "blunderbuss",
+  "arquebus",
+  "dagger",
+  "lute",
+];
 const WEIGHTS: ArmorWeight[] = ["light", "medium", "heavy"];
 
 /** Core stock: every item and armor weight at Iron and Steel. */

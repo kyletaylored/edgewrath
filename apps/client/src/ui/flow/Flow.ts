@@ -13,6 +13,9 @@ import {
   type ShopEntry,
   SKILL_NODES,
   SKILL_TREES,
+  SPELL_SCHOOL_IDS,
+  SPELL_SCHOOLS,
+  type SpellSchool,
   TIERS,
   TRAIT_IDS,
   TRAITS,
@@ -428,6 +431,7 @@ export class Flow {
           <button id="mm-shop" class="big" ${signedIn ? "" : "disabled"}><span>Shop and stash</span><small>${signedIn ? `${this.deps.account.me?.wallet.gold ?? 0} gold to spend` : "Sign in to buy and sell gear"}</small></button>
           <button id="mm-smith" class="big" ${signedIn ? "" : "disabled"}><span>Blacksmith</span><small>${signedIn ? "Forge mythic gear from boss drops" : "Sign in to craft"}</small></button>
           <button id="mm-controls" class="big"><span>Controls</span><small>Mouse and keyboard, gamepad</small></button>
+          <button id="mm-docs" class="big"><span>Field guide</span><small>Classes, items, abilities and blessings</small></button>
         </nav>
       </div>
       <p class="tip">${esc(tip)}</p>`,
@@ -437,6 +441,9 @@ export class Flow {
     this.on("#mm-new", "click", () => this.create());
     this.on("#mm-load", "click", () => this.load());
     this.on("#mm-shop", "click", () => void this.shop(() => this.mainMenu()));
+    this.on("#mm-docs", "click", () => {
+      location.href = "/docs/";
+    });
     this.on("#mm-controls", "click", () => this.controls());
     this.on("#mm-smith", "click", () => void this.blacksmith(() => this.mainMenu()));
     this.nav?.focusFirst(".main-menu button:not([disabled])");
@@ -535,19 +542,31 @@ export class Flow {
 
   // ------------------------------------------------------------ create
 
-  create(state?: { cls: ClassId; name: string; trait: TraitId; armor: ArmorChoice; tint: number }): void {
+  create(state?: {
+    cls: ClassId;
+    name: string;
+    trait: TraitId;
+    armor: ArmorChoice;
+    tint: number;
+    school: SpellSchool;
+  }): void {
     const st = state ?? {
       cls: "barbarian" as ClassId,
       name: randomName(),
       trait: "gymRat" as TraitId,
       armor: CLASSES.barbarian.defaultArmor,
       tint: 0,
+      school: "arcane" as SpellSchool,
     };
     const signedIn = this.roster.mode === "account";
     const render = () => {
       const c = CLASSES[st.cls];
       const lore = CLASS_LORE[st.cls];
-      this.character({ ...baseLoadout(st.cls, st.armor, st.trait), tint: st.tint }, 0, "right");
+      this.character({ ...baseLoadout(st.cls, st.armor, st.trait), tint: st.tint, school: st.school }, 0, "right");
+      const schools = this.root.querySelector<HTMLElement>(".school-row");
+      if (schools) schools.hidden = st.cls !== "sorcerer";
+      const stext = this.root.querySelector<HTMLElement>(".school-text");
+      if (stext) stext.textContent = SPELL_SCHOOLS[st.school].text;
       const detail = this.root.querySelector<HTMLElement>(".class-detail");
       if (detail) {
         const r = lore.ratings;
@@ -582,6 +601,7 @@ export class Flow {
       sel(".trait", "trait", st.trait);
       sel(".chip[data-armor]", "armor", st.armor);
       sel(".swatch", "tint", String(st.tint));
+      sel(".school", "school", st.school);
     };
     this.mount(
       "create panel-left",
@@ -594,6 +614,11 @@ export class Flow {
           ).join("")}
         </div>
         <div class="class-detail"></div>
+        <div class="school-row" hidden>
+          <h4>Magic school <small>Colors your spells and adds one rider, permanent</small></h4>
+          <div class="chip-row">${SPELL_SCHOOL_IDS.map((s) => `<button class="chip school" data-school="${s}" style="--school:${SPELL_SCHOOLS[s].color}"><i class="dot"></i><span>${SPELL_SCHOOLS[s].name}</span></button>`).join("")}</div>
+          <p class="small school-text"></p>
+        </div>
         <h4>Trait <small>One perk, one flaw, permanent</small></h4>
         <div class="trait-grid">${TRAIT_IDS.map(
           (t) =>
@@ -640,6 +665,10 @@ export class Flow {
       st.tint = Number(el.dataset.tint);
       render();
     });
+    this.on(".school", "click", (_e, el) => {
+      st.school = el.dataset.school as SpellSchool;
+      render();
+    });
     const input = this.root.querySelector<HTMLInputElement>("#cr-name");
     input?.addEventListener("input", () => {
       st.name = input.value;
@@ -658,7 +687,14 @@ export class Flow {
       }
       (el as HTMLButtonElement).disabled = true;
       try {
-        const c = await this.roster.create({ name: nm, cls: st.cls, trait: st.trait, armor: st.armor, tint: st.tint });
+        const c = await this.roster.create({
+          name: nm,
+          cls: st.cls,
+          trait: st.trait,
+          armor: st.armor,
+          tint: st.tint,
+          ...(st.cls === "sorcerer" ? { school: st.school } : {}),
+        });
         this.gear(c, () => this.create({ ...st, name: nm }), true);
       } catch (e) {
         (el as HTMLButtonElement).disabled = false;
@@ -887,6 +923,33 @@ export class Flow {
           ${art(glyph)}<span><b>${name}</b><small>${tierLabelText(e.tier)} · ${e.kind === "armor" ? "armor set" : ITEMS[e.base as ItemId].category === "contraption" ? "classless" : itemProficient(cls, ITEMS[e.base as ItemId]) ? "proficient" : "<em class=bad>not proficient for you</em>"}</small></span>
           <b class="price">${gold(e.price)}</b></button>`;
       };
+      // Core stock sells every item at two tiers; show one row per item with a buy button per tier, so the
+      // list doesn't read as duplicates.
+      const grouped = (entries: ShopEntry[]) => {
+        const groups = new Map<string, ShopEntry[]>();
+        for (const e of entries) {
+          const k = `${e.kind}:${e.base}`;
+          groups.set(k, [...(groups.get(k) ?? []), e]);
+        }
+        return [...groups.values()]
+          .map((g) => {
+            const e = g[0] as ShopEntry;
+            const it = e.kind === "item" ? ITEMS[e.base as ItemId] : null;
+            const name = it ? esc(it.name) : `${cap(e.base)} armor`;
+            const glyph = it ? ITEM_ICON[e.base as ItemId] : ARMOR_ICON[e.base as ArmorChoice];
+            const meta = !it
+              ? "Armor set"
+              : `${it.twoHanded ? "Two-handed" : "One-handed"} · ${it.category === "contraption" ? "classless" : itemProficient(cls, it) ? "proficient" : "<em class=bad>not proficient for you</em>"}`;
+            const buys = g
+              .map(
+                (t) =>
+                  `<button class="shopitem tierbuy ${purse < t.price ? "cant" : ""}" data-key="${t.sku}" data-sku="${t.sku}">${tierLabelText(t.tier)}<b>${gold(t.price)}</b></button>`,
+              )
+              .join("");
+            return `<div class="inv shopgroup">${art(glyph)}<span><b>${name}</b><small>${meta}</small></span><span class="tiers">${buys}</span></div>`;
+          })
+          .join("");
+      };
       const refresh = Math.max(0, listing.refreshAt - Date.now());
       const hrs = Math.floor(refresh / 3_600_000);
       const mins = Math.floor((refresh % 3_600_000) / 60_000);
@@ -896,7 +959,7 @@ export class Flow {
       );
       const list =
         current === "core"
-          ? listing.core.map(row).join("")
+          ? grouped(listing.core)
           : current === "rare"
             ? `<p class="small">Rotates in ${hrs}h ${mins}m (00:00 UTC).</p>${listing.rotation.map(row).join("")}`
             : stash.length

@@ -231,7 +231,7 @@ export function createFighter(id: number, loadout: FighterLoadout, team = 0): Fi
     lockTarget: -1,
     prevButtons: 0,
     prevSwap: 0,
-    ammo: { mag: 0, reserve: 0, reload: 0 },
+    ammo: {},
     rage: 0,
     rageActive: 0,
     combatTimer: 0,
@@ -247,6 +247,7 @@ export function createFighter(id: number, loadout: FighterLoadout, team = 0): Fi
     sneakT: 0,
     smokeCd: 0,
     poison: [],
+    chill: 0,
     lockout: 0,
     abilityHold: -1,
     pulseT: 0,
@@ -293,6 +294,7 @@ export function resetFighterForRound(f: Fighter): void {
   f.sneakT = 0;
   f.smokeCd = 0;
   f.poison = [];
+  f.chill = 0;
   f.lockout = 0;
   f.abilityHold = -1;
   f.pulseT = 0;
@@ -301,12 +303,28 @@ export function resetFighterForRound(f: Fighter): void {
   f.taunt = 0;
   f.tauntCd = 0;
   f.burn = null;
-  const pistol = ITEMS.pistol.ammo;
-  if (pistol) {
-    f.ammo.mag = pistol.magazine;
-    f.ammo.reserve = pistol.perRound - pistol.magazine;
-    f.ammo.reload = 0;
+  resetAmmo(f);
+}
+
+/** Fill every carried Contraption: a full magazine plus the rest of its per-round allowance in reserve. */
+export function resetAmmo(f: Fighter): void {
+  const ammo: Fighter["ammo"] = {};
+  for (const set of f.loadout.sets) {
+    for (const id of set) {
+      const def = id ? ITEMS[id].ammo : undefined;
+      if (id && def) ammo[id] = { mag: def.magazine, reserve: def.perRound - def.magazine, reload: 0 };
+    }
   }
+  f.ammo = ammo;
+}
+
+/** The Contraption in the current set (the HUD's ammo counter follows it), if any. */
+export function heldContraption(f: Fighter): ItemDef | null {
+  for (const h of [0, 1] as const) {
+    const it = handItem(f, h);
+    if (it?.ammo) return it;
+  }
+  return null;
 }
 
 export function spendStamina(f: Fighter, amount: number): void {

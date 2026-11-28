@@ -5,6 +5,7 @@ import {
   INSPIRATION,
   ITEMS,
   type ItemAction,
+  type ItemId,
   MATCH,
   MELEE_ARC,
   METAMAGIC_CYCLE,
@@ -12,7 +13,10 @@ import {
   PALADIN,
   RAGE,
   ROGUE,
+  SCHOOL_TUNING,
+  type ScatterAction,
   SORCERY,
+  type SpellSchool,
   STAMINA,
   TAUNT,
 } from "@edgewrath/content";
@@ -29,7 +33,7 @@ import { updateHorde } from "./horde.js";
 import { BTN, type InputFrame, NEUTRAL_INPUT, yawToRad } from "./input.js";
 import { angleTo, distSqPointSegment, q, rayCircle, turnToward, wrapAngle } from "./math.js";
 import { rand } from "./rng.js";
-import type { ActionState, Fighter, FighterLoadout, Hand, SimConfig, SimState } from "./types.js";
+import type { ActionState, AmmoState, Fighter, FighterLoadout, Hand, SimConfig, SimState } from "./types.js";
 
 const BEAM_PULSE = 0.25;
 const BUFFER_TTL = 0.35;
@@ -346,6 +350,7 @@ function move(state: SimState, f: Fighter, input: InputFrame, dt: number): void 
   const locked = f.lockTarget >= 0 ? state.fighters[f.lockTarget] : undefined;
   let speed = (locked ? MOVE.lockedStrafeSpeed : MOVE.baseSpeed) * ds.moveSpeedMul;
   if (f.action) speed *= MOVE.attackingSpeedMul;
+  if (f.chill > 0) speed *= SCHOOL_TUNING.frostChill.speedMul;
   if (f.block >= 0) speed *= MOVE.blockingSpeedMul;
   f.vx = dir.x * speed;
   f.vz = dir.z * speed;
@@ -357,6 +362,9 @@ function move(state: SimState, f: Fighter, input: InputFrame, dt: number): void 
   const maxTurn = MOVE.turnRate * turnMul * dt;
   if (locked) {
     f.face = turnToward(f.face, angleTo(f.x, f.z, locked.x, locked.z), maxTurn);
+  } else if (input.buttons & BTN.AIM) {
+    // Camera-facing aim: face where the camera (and crosshair) points; WASD strafes.
+    f.face = turnToward(f.face, yawToRad(input.yaw), maxTurn);
   } else if (dir.mag > 0) {
     f.face = turnToward(f.face, Math.atan2(dir.x, dir.z), maxTurn);
   }
@@ -392,12 +400,13 @@ function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): b
   const act = heavy ? item.hold : item.tap;
   let shots = 0;
   if (item.ammo) {
-    if (f.ammo.reload > 0) return false;
-    if (f.ammo.mag <= 0) {
-      startReload(state, f);
+    const ammo = f.ammo[item.id];
+    if (!ammo || ammo.reload > 0) return false;
+    if (ammo.mag <= 0) {
+      startReload(state, f, item.id);
       return false;
     }
-    shots = act.kind === "fan" ? f.ammo.mag : 1;
+    shots = act.kind === "fan" ? ammo.mag : 1;
   }
   if (f.stamina <= 0) return false;
 
@@ -416,6 +425,9 @@ function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): b
       if (meta === "quicken") windup *= SORCERY.quickenWindupMul;
       if (meta === "empower") dmgMul *= SORCERY.empowerDamageMul + fs.skill.empowerAdd;
     }
+  }
+  if (item.category === "focus" && f.loadout.cls === "sorcerer" && (f.loadout.school ?? "arcane") === "arcane") {
+    dmgMul *= SCHOOL_TUNING.arcaneDamageMul;
   }
 
   spendStamina(f, act.stamina * prof.stamina);
@@ -441,10 +453,11 @@ function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): b
   return true;
 }
 
-function startReload(state: SimState, f: Fighter): void {
-  const ammo = ITEMS.pistol.ammo;
-  if (!ammo || f.ammo.reload > 0 || f.ammo.reserve <= 0 || f.ammo.mag >= ammo.magazine) return;
-  f.ammo.reload = ammo.reload;
+function startReload(state: SimState, f: Fighter, id: ItemId): void {
+  const def = ITEMS[id].ammo;
+  const ammo = f.ammo[id];
+  if (!def || !ammo || ammo.reload > 0 || ammo.reserve <= 0 || ammo.mag >= def.magazine) return;
+  ammo.reload = def.reload;
   state.events.push({ type: "reload", fighter: f.id });
 }
 
@@ -470,6 +483,9 @@ function updateAction(state: SimState, f: Fighter, dt: number): void {
       break;
     case "hitscan":
       if (prevT < ws && a.t >= ws) fireShot(state, f, a, def.damage, def.poise, def.range, 0);
+      break;
+    case "scatter":
+      if (prevT < ws && a.t >= ws) fireScatter(state, f, a, def);
       break;
     case "fan": {
       const interval = def.duration / Math.max(1, a.shots);
@@ -562,8 +578,16 @@ function fireBolt(
       damage,
       poise,
       dmgMul: a.dmgMul,
+      ...(spellSchool(f, a) ? { school: spellSchool(f, a) } : {}),
     });
   }
+}
+
+/** A Sorcerer's spells (focus items) carry their magic school; everything else has none. */
+function spellSchool(f: Fighter, a: ActionState): SpellSchool | undefined {
+  return ITEMS[a.item].category === "focus" && f.loadout.cls === "sorcerer"
+    ? (f.loadout.school ?? "arcane")
+    : undefined;
 }
 
 /** Hitscan ray from the fighter along facing+offset. Returns the first fighter hit. */
@@ -602,8 +626,9 @@ function fireShot(
   range: number,
   spread: number,
 ): void {
-  if (f.ammo.mag <= 0) return;
-  f.ammo.mag--;
+  const ammo = f.ammo[a.item];
+  if (!ammo || ammo.mag <= 0) return;
+  ammo.mag--;
   const ang = f.face + spread;
   const { target, dist } = castRay(state, f, ang, range);
   state.events.push({
@@ -617,12 +642,63 @@ function fireShot(
     hit: !!target,
   });
   if (target) applyHit(state, f, target, { damage, poise, dmgMul: a.dmgMul, melee: false, fromX: f.x, fromZ: f.z });
-  if (f.ammo.mag <= 0) startReload(state, f);
+  if (ammo.mag <= 0) startReload(state, f, a.item);
+}
+
+/**
+ * Shotgun blast: one shell, `pellets` rays spread evenly across the cone. Pellets that land on the same target
+ * add up into one hit (one d20 roll, one parry check), so a point-blank blast is a single big hit.
+ */
+function fireScatter(state: SimState, f: Fighter, a: ActionState, def: ScatterAction): void {
+  const ammo = f.ammo[a.item];
+  if (!ammo || ammo.mag <= 0) return;
+  ammo.mag--;
+  const landed = new Map<Fighter, number>();
+  for (let i = 0; i < def.pellets; i++) {
+    const t = def.pellets === 1 ? 0.5 : i / (def.pellets - 1);
+    const ang = f.face + (t - 0.5) * def.spread;
+    const { target, dist } = castRay(state, f, ang, def.range);
+    if (target) landed.set(target, (landed.get(target) ?? 0) + 1);
+    if (i % 3 === 0) {
+      state.events.push({
+        type: "fire",
+        fighter: f.id,
+        item: a.item,
+        x: q(f.x),
+        z: q(f.z),
+        tx: q(f.x + Math.sin(ang) * dist),
+        tz: q(f.z + Math.cos(ang) * dist),
+        hit: !!target,
+      });
+    }
+  }
+  for (const [target, n] of landed) {
+    applyHit(state, f, target, {
+      damage: def.damage * n,
+      poise: def.poise * n,
+      dmgMul: a.dmgMul,
+      melee: false,
+      fromX: f.x,
+      fromZ: f.z,
+    });
+  }
+  if (ammo.mag <= 0) startReload(state, f, a.item);
 }
 
 function beamPulse(state: SimState, f: Fighter, a: ActionState, damage: number, poise: number, range: number): void {
   const { target } = castRay(state, f, f.face, range);
-  if (target) applyHit(state, f, target, { damage, poise, dmgMul: a.dmgMul, melee: false, fromX: f.x, fromZ: f.z });
+  if (target) {
+    const school = spellSchool(f, a);
+    applyHit(state, f, target, {
+      damage,
+      poise,
+      dmgMul: a.dmgMul,
+      melee: false,
+      fromX: f.x,
+      fromZ: f.z,
+      ...(school ? { school } : {}),
+    });
+  }
 }
 
 // ---------------------------------------------------------------- timers & physics
@@ -663,6 +739,7 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
     f.anthem = Math.max(0, f.anthem - dt);
     if (stats.keystones.has("encore") && f.hp > 0) f.hp = Math.min(f.maxHp, f.hp + 2 * dt);
   }
+  if (f.chill > 0) f.chill = Math.max(0, f.chill - dt);
   if (f.poison.length && f.hp > 0) {
     for (const p of f.poison) {
       f.hp = Math.max(0, Math.round((f.hp - p.dps * Math.min(dt, p.t)) * 100) / 100);
@@ -713,13 +790,14 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
     }
   }
 
-  if (f.ammo.reload > 0) {
-    f.ammo.reload = Math.max(0, f.ammo.reload - dt);
-    if (f.ammo.reload === 0) {
-      const mag = ITEMS.pistol.ammo?.magazine ?? 6;
-      const take = Math.min(mag - f.ammo.mag, f.ammo.reserve);
-      f.ammo.mag += take;
-      f.ammo.reserve -= take;
+  for (const [id, ammo] of Object.entries(f.ammo) as [ItemId, AmmoState][]) {
+    if (ammo.reload <= 0) continue;
+    ammo.reload = Math.max(0, ammo.reload - dt);
+    if (ammo.reload === 0) {
+      const mag = ITEMS[id].ammo?.magazine ?? 1;
+      const take = Math.min(mag - ammo.mag, ammo.reserve);
+      ammo.mag += take;
+      ammo.reserve -= take;
     }
   }
 
@@ -800,7 +878,7 @@ function updateProjectiles(state: SimState, dt: number): void {
       if (t) {
         const speed = Math.hypot(p.vx, p.vz);
         const cur = Math.atan2(p.vx, p.vz);
-        const next = turnToward(cur, angleTo(p.x, p.z, t.x, t.z), 2.5 * dt);
+        const next = turnToward(cur, angleTo(p.x, p.z, t.x, t.z), 6 * dt);
         p.vx = Math.sin(next) * speed;
         p.vz = Math.cos(next) * speed;
       }
@@ -819,6 +897,7 @@ function updateProjectiles(state: SimState, dt: number): void {
           melee: false,
           fromX: p.x,
           fromZ: p.z,
+          ...(p.school ? { school: p.school } : {}),
         });
         if (res !== "evaded") consumed = true;
         break;

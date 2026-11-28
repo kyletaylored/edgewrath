@@ -94,6 +94,10 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    // Two pages: the game, and the field guide at /docs.
+    rolldownOptions: {
+      input: { main: join(import.meta.dirname, "index.html"), docs: join(import.meta.dirname, "docs/index.html") },
+    },
     chunkSizeWarningLimit: 4000,
   },
 });

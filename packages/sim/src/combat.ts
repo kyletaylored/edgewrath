@@ -1,4 +1,15 @@
-import { BLOCK, DICE, INSPIRATION, PALADIN, POISE, RAGE, ROGUE, TICK_DT } from "@edgewrath/content";
+import {
+  BLOCK,
+  DICE,
+  INSPIRATION,
+  PALADIN,
+  POISE,
+  RAGE,
+  ROGUE,
+  SCHOOL_TUNING,
+  type SpellSchool,
+  TICK_DT,
+} from "@edgewrath/content";
 import { derivedStats, hasShield } from "./fighter.js";
 import { rand } from "./rng.js";
 import type { Fighter, SimState } from "./types.js";
@@ -21,6 +32,8 @@ export interface HitSpec {
   /** Where the hit came from (for block direction and VFX). */
   fromX: number;
   fromZ: number;
+  /** Set for Sorcerer spells (focus bolts and beams): the school's on-hit rider. */
+  school?: SpellSchool;
 }
 
 export type HitResult = "evaded" | "parried" | "hit";
@@ -102,7 +115,7 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
   }
   dmg *= 1 - def.damageReduction;
   if (target.rageActive > 0) dmg *= 1 - RAGE.damageReduction;
-  let poiseDmg = hit.poise * def.poiseDamageTakenMul;
+  let poiseDmg = hit.poise * def.poiseDamageTakenMul * (hit.school === "storm" ? SCHOOL_TUNING.stormPoiseMul : 1);
 
   if (blocking) {
     // Arcane Ward keystone: with 3+ Sorcery Points, any block counts as a shield block.
@@ -154,6 +167,12 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
     if (target.poison.length < (tox ? 3 : 1)) target.poison.push(stack);
     else target.poison[0] = stack;
   }
+  // Magic schools: Fire burns, Frost chills (Storm's poise bonus is applied above).
+  if (dmg > 0 && hit.school === "fire" && !def.burnImmune) {
+    const b = SCHOOL_TUNING.fireBurn;
+    target.burn = { dps: b.damage / b.duration, t: b.duration, source: attacker.id };
+  }
+  if (dmg > 0 && hit.school === "frost") target.chill = SCHOOL_TUNING.frostChill.duration;
   // Horde blessings: Vampire Lite heals the attacker, Spicy sets the target on fire.
   for (const b of atk.blessings) {
     if (b.healPerHit && dmg > 0 && attacker.hp > 0) {

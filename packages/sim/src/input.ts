@@ -23,6 +23,8 @@ export const BTN = {
   DODGE: 16,
   LOCK: 32,
   TAUNT: 64,
+  /** Camera-facing aim: the fighter turns to the camera's yaw (players set this; the AI doesn't). */
+  AIM: 128,
 } as const;
 
 export const NEUTRAL_INPUT: Readonly<InputFrame> = Object.freeze({

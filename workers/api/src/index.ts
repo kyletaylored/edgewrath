@@ -72,7 +72,7 @@ function characterJson(c: CharacterRow, stash: StashRow[]) {
     name: c.name,
     cls: c.class,
     trait: c.trait,
-    appearance: JSON.parse(c.appearance) as { tint: number },
+    appearance: JSON.parse(c.appearance) as { tint: number; school?: string },
     level: c.level,
     xp: c.xp,
     xpToNext: xpToNext(c.level),

@@ -7,6 +7,7 @@ import {
   ITEM_IDS,
   type ItemId,
   MAX_CHARACTERS,
+  type SpellSchool,
   TRAITS,
   type TraitId,
   xpToNext,
@@ -40,6 +41,8 @@ export interface CharacterView {
   cls: ClassId;
   trait?: TraitId;
   tint: number;
+  /** Sorcerer magic school. */
+  school?: SpellSchool;
   level: number;
   xp: number;
   xpToNext: number;
@@ -59,6 +62,7 @@ export interface NewCharacterInput {
   trait: TraitId;
   armor: ArmorChoice;
   tint: number;
+  school?: SpellSchool;
 }
 
 export interface Roster {
@@ -80,7 +84,7 @@ export const MAX_SLOTS = MAX_CHARACTERS;
 
 /** Resolve a gear state against an inventory into the sim's loadout (mirrors the server's resolver). */
 export function resolveGear(
-  c: Pick<CharacterView, "cls" | "trait" | "tint"> & { skills?: CharacterView["skills"] },
+  c: Pick<CharacterView, "cls" | "trait" | "tint" | "school"> & { skills?: CharacterView["skills"] },
   gear: GearState,
   inv: InvEntry[],
 ): FighterLoadout {
@@ -105,6 +109,7 @@ export function resolveGear(
     tiers,
     trait: c.trait,
     tint: c.tint,
+    ...(c.cls === "sorcerer" && c.school ? { school: c.school } : {}),
     skills: c.skills?.casual ?? [],
   };
 }
@@ -119,6 +124,7 @@ interface LocalProfile {
   cls: ClassId;
   trait?: TraitId;
   tint?: number;
+  school?: SpellSchool;
   armor: ArmorChoice;
   sets: (ItemId | null)[][];
   skills?: string[];
@@ -162,6 +168,7 @@ export class GuestRoster implements Roster {
       cls: p.cls,
       trait: p.trait && p.trait in TRAITS ? p.trait : undefined,
       tint: p.tint ?? 0,
+      ...(p.school ? { school: p.school } : {}),
       level: 1,
       xp: 0,
       xpToNext: xpToNext(1),
@@ -204,6 +211,7 @@ export class GuestRoster implements Roster {
       cls: c.cls,
       trait: c.trait,
       tint: c.tint,
+      ...(c.cls === "sorcerer" && c.school ? { school: c.school } : {}),
       armor: c.armor,
       sets: CLASSES[c.cls].defaultSets.map((s) => [s[0], s[1]]),
       createdAt: now,
@@ -274,6 +282,7 @@ function fromServer(c: ServerCharacter): CharacterView {
     cls: c.cls,
     trait: c.trait,
     tint: c.appearance?.tint ?? 0,
+    ...(c.appearance?.school ? { school: c.appearance.school as SpellSchool } : {}),
     level: c.level,
     xp: c.xp,
     xpToNext: c.xpToNext,
@@ -323,7 +332,7 @@ export class AccountRoster implements Roster {
       cls: c.cls,
       trait: c.trait,
       armor: c.armor,
-      appearance: { tint: c.tint },
+      appearance: c.cls === "sorcerer" && c.school ? { tint: c.tint, school: c.school } : { tint: c.tint },
     });
     this.account.me = r.me;
     localStorage.setItem(LAST_KEY, r.character.id);

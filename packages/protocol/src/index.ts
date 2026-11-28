@@ -6,6 +6,8 @@ import {
   type HandSet,
   ITEMS,
   type ItemId,
+  SPELL_SCHOOL_IDS,
+  type SpellSchool,
 } from "@edgewrath/content";
 import type { Fighter, FighterLoadout, InputFrame, SimEvent, SimState } from "@edgewrath/sim";
 
@@ -141,7 +143,7 @@ export function sanitizeInput(raw: unknown): InputFrame | null {
     mx: clampInt(r.mx, -127, 127),
     my: clampInt(r.my, -127, 127),
     yaw: clampInt(r.yaw, 0, 65535),
-    buttons: clampInt(r.buttons, 0, 127),
+    buttons: clampInt(r.buttons, 0, 255),
     swap: clampInt(r.swap, 0, 4),
   };
 }
@@ -160,7 +162,17 @@ export function sanitizeLoadout(raw: unknown): FighterLoadout | null {
   }
   // Traits and metal tiers are never accepted from clients: the server resolves them from D1.
   const tint = typeof r.tint === "number" && Number.isInteger(r.tint) ? Math.max(0, Math.min(7, r.tint)) : undefined;
-  return { cls: r.cls as ClassId, armor: r.armor as ArmorChoice, sets, ...(tint === undefined ? {} : { tint }) };
+  const school =
+    r.cls === "sorcerer" && typeof r.school === "string" && SPELL_SCHOOL_IDS.includes(r.school as SpellSchool)
+      ? (r.school as SpellSchool)
+      : undefined;
+  return {
+    cls: r.cls as ClassId,
+    armor: r.armor as ArmorChoice,
+    sets,
+    ...(tint === undefined ? {} : { tint }),
+    ...(school ? { school } : {}),
+  };
 }
 
 export function decodeClient(raw: string): ClientMessage | null {

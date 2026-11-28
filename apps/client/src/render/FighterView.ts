@@ -6,6 +6,7 @@ import {
   type ShadowGenerator,
   StandardMaterial,
   TransformNode,
+  type Vector3,
 } from "@babylonjs/core";
 import { ITEMS, type ItemId } from "@edgewrath/content";
 import { type Fighter, handItem } from "@edgewrath/sim";
@@ -342,6 +343,39 @@ export class FighterView {
         this.telegraphMats.push(orbMat);
         break;
       }
+      case "blunderbuss":
+      case "arquebus": {
+        const long = id === "arquebus";
+        const len = long ? 1.1 : 0.65;
+        const dark = this.mat(`${n}dark`, new Color3(0.15, 0.15, 0.17), 0.5);
+        const barrel = add(
+          MeshBuilder.CreateCylinder(
+            `${n}barrel`,
+            { diameter: long ? 0.05 : 0.08, height: len, tessellation: 8 },
+            scene,
+          ),
+          dark,
+        );
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0.06, len / 2 + 0.05);
+        if (!long) {
+          const bell = add(
+            MeshBuilder.CreateCylinder(
+              `${n}bell`,
+              { diameterTop: 0.18, diameterBottom: 0.08, height: 0.14, tessellation: 10 },
+              scene,
+            ),
+            dark,
+          );
+          bell.rotation.x = Math.PI / 2;
+          bell.position.set(0, 0.06, len + 0.12);
+        }
+        add(
+          MeshBuilder.CreateBox(`${n}stock`, { width: 0.07, height: 0.11, depth: long ? 0.5 : 0.36 }, scene),
+          wood,
+        ).position.set(0, 0.02, long ? -0.14 : -0.08);
+        break;
+      }
       case "pistol": {
         const dark = this.mat(`${n}dark`, new Color3(0.15, 0.15, 0.17), 0.5);
         add(MeshBuilder.CreateBox(`${n}barrel`, { width: 0.06, height: 0.07, depth: 0.34 }, scene), dark).position.set(
@@ -400,11 +434,12 @@ export class FighterView {
   }
 
   /** World position of a hand (for VFX origins). */
-  handPosition(hand: 0 | 1) {
-    return this.hands[hand].getAbsolutePosition();
+  handPosition(hand: 0 | 1): Vector3 {
+    return this.hands[hand].getAbsolutePosition().clone();
   }
 
   update(dt: number, f: Fighter, pose: Pose): void {
+    this.head.scaling.setAll(f.loadout.blessings?.includes("bigHead") ? 1.9 : 1);
     (this as { fighter: Fighter }).fighter = f;
     this.time += dt;
     this.syncItems();

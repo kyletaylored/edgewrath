@@ -11,6 +11,7 @@ import {
 } from "@edgewrath/content";
 import {
   type ActionState,
+  BTN,
   createFighter,
   type Fighter,
   type FighterLoadout,
@@ -170,6 +171,9 @@ export class Session {
     this.hud.setVisible(false);
     this.hudShown = false;
     this.hud.setReticle(null);
+    this.hud.setCrosshair(null);
+    // Horde HUD (wave counter, blessing picker, active blessings) must not leak into the next match.
+    this.hud.setHorde(null, 0, () => {});
     this.lastFrame = null;
   }
 
@@ -386,7 +390,7 @@ export class Session {
           moveX: demo ? 0 : snap.moveX,
           moveY: demo ? 0 : snap.moveY,
           cameraYaw: this.rig.yaw,
-          buttons,
+          buttons: demo ? buttons : buttons | BTN.AIM,
           swap: demo ? 0 : this.input.consumeTickSwap(snap.swap),
         });
         game.tick(input);
@@ -415,7 +419,7 @@ export class Session {
         if (v && f && pose) v.update(dt, f, pose);
       }
       this.fx.syncProjectiles(frame.projectiles);
-      this.fx.syncBeams(frame.fighters, frame.poses);
+      this.fx.syncBeams(frame.fighters, frame.poses, (id, hand) => this.views[id]?.handPosition(hand) ?? null);
       for (const e of game.drainEvents()) this.onEvent(e, frame);
 
       if (demo) {
@@ -454,6 +458,12 @@ export class Session {
             frame.tick ?? 0,
           );
           this.hud.setReticle(locked ? this.project(locked.x, 1.3, locked.z) : null);
+          // Free aim: the crosshair marks a point 12 m along the fighter's facing, at chest height.
+          this.hud.setCrosshair(
+            locked || me.hp <= 0
+              ? null
+              : this.project(myPose.x + Math.sin(myPose.face) * 12, 1.25, myPose.z + Math.cos(myPose.face) * 12),
+          );
         }
         // The Bard's backing track plays whenever a Bard is in the fight, locked to the sim's beat.
         const bard = frame.fighters.some((f) => f.loadout.cls === "bard");
@@ -487,11 +497,18 @@ export class Session {
     });
   }
 
+  /** Give the mouse back as soon as a match is decided, so the results screen is clickable. */
+  private releaseMouse(): void {
+    this.input.enabled = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
   private phaseAnnouncements(frame: RenderFrame): void {
     const m = frame.match;
     if (frame.horde) {
       if (m.phase === "matchEnd" && !this.matchEndFired) {
         this.matchEndFired = true;
+        this.releaseMouse();
         this.hud.announce(`The horde wins. You reached wave ${frame.horde.wave}.`, 3);
         audio.play("defeat");
         window.setTimeout(() => this.callbacks.onMatchEnd(1, frame.localId), 1800);
@@ -520,6 +537,7 @@ export class Session {
     }
     if (m.phase === "matchEnd" && !this.matchEndFired) {
       this.matchEndFired = true;
+      this.releaseMouse();
       const winner = m.matchWinner;
       const cls = frame.fighters[winner]?.loadout.cls;
       this.hud.announce(winner === localId ? "Victory" : `Defeat. The ${cls ? CLASSES[cls].name : "foe"} wins`, 3);
@@ -715,7 +733,8 @@ export class Session {
         // Ranged wind-ups get an audible tell so they can be parried by ear as well as by eye.
         const it = ITEMS[e.item];
         const act = e.heavy ? it.hold : it.tap;
-        const ranged = act.kind === "projectile" || act.kind === "hitscan" || act.kind === "fan";
+        const ranged =
+          act.kind === "projectile" || act.kind === "hitscan" || act.kind === "fan" || act.kind === "scatter";
         // Guns and bows creak/click; spells and chords hum up.
         const tell = it.category === "contraption" || e.item === "boneBow" ? "cock" : "charge";
         if (ranged) at(e.fighter, tell, near(e.fighter));
@@ -724,13 +743,15 @@ export class Session {
       }
       case "fire": {
         const cue: Cue =
-          e.item === "pistol"
+          e.item === "pistol" || e.item === "arquebus"
             ? "pistol"
-            : e.item === "boneBow"
-              ? "bow"
-              : e.item === "dragonBreath"
-                ? "breath"
-                : "spell";
+            : e.item === "blunderbuss"
+              ? "blast"
+              : e.item === "boneBow"
+                ? "bow"
+                : e.item === "dragonBreath"
+                  ? "breath"
+                  : "spell";
         at(e.fighter, cue, near(e.fighter));
         break;
       }
