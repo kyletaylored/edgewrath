@@ -11,6 +11,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-28
+
 ### Changed
 
 - Bigger, faster fights: melee swings lunge forward (0.7 m light, 1.2 m heavy) with a 90° arc (was 65°), and you
@@ -171,7 +173,8 @@ First production release, at edgewrath.kyletaylor.dev.
 - Splash screen, character creation, gear screen and mode wizard.
 - Mouse and keyboard and gamepad controls, with button prompts that follow the device.
 
-[Unreleased]: https://github.com/kyletaylored/edgewrath/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/kyletaylored/edgewrath/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/kyletaylored/edgewrath/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/kyletaylored/edgewrath/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/kyletaylored/edgewrath/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kyletaylored/edgewrath/compare/v0.6.0...v0.7.0
