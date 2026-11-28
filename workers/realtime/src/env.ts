@@ -8,6 +8,8 @@ export interface Env {
   /** edgewrath-api, reached same-origin at /api/* so the session cookie is shared. */
   API: Fetcher;
   DB: D1Database;
+  /** Third-party models/textures (R2 bucket edgewrath-assets[-dev]), served at /cdn/*. */
+  CDN?: R2Bucket;
   ENVIRONMENT: string;
 }
 

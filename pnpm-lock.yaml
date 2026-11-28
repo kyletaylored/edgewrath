@@ -206,6 +206,9 @@ importers:
       '@babylonjs/core':
         specifier: 9.38.0
         version: 9.38.0
+      '@babylonjs/loaders':
+        specifier: 9.38.0
+        version: 9.38.0(@babylonjs/core@9.38.0)(babylonjs-gltf2interface@9.38.0)
       '@edgewrath/content':
         specifier: workspace:*
         version: link:../../packages/content
@@ -307,6 +310,12 @@ packages:
 
   '@babylonjs/core@9.38.0':
     resolution: {integrity: sha512-P1ezKHwPmalJ/ywh3ePzIBr1t8e8pWypZ+dakrlsUmzmoU9jeXc/yzDfnxr0PQsy1MV9NBcrQh5RuLY3kaUtNg==}
+
+  '@babylonjs/loaders@9.38.0':
+    resolution: {integrity: sha512-kYAnlnEasPpxqeTN8KntRw+DUNvvN+Snt+uhjggVir7i0qc4HGp0uM6rNlT3H2YShonipsRdY1Mz0ZQLryR9mw==}
+    peerDependencies:
+      '@babylonjs/core': ^9.0.0
+      babylonjs-gltf2interface: ^9.0.0
 
   '@biomejs/biome@2.6.9':
     resolution: {integrity: sha512-RelCBDzTXu4DBU8c35P4iMrDO80SUjW0OgjDA7CT1z3UcCU5IclWTZ2XnMelI4frQL//xg2K2BQxAhcOKxdPQA==}
@@ -1450,6 +1459,9 @@ packages:
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
 
+  babylonjs-gltf2interface@9.38.0:
+    resolution: {integrity: sha512-FWxuPgI1HGhV5PjFdtaYj2DdN6v9IEVOrh9eYwVsaxsyZCrK+eS/5I49a05pK7rBAznSKFAjNFdsjZQikbxT6A==}
+
   blake3-wasm@2.1.5:
     resolution: {integrity: sha512-F1+K8EbfOZE49dtoPtmxUQrpXaBIl3ICvasLh+nJta0xkz+9kF/7uet9fLnwKqhDrmj6g+6K3Tw9yQPUg2ka5g==}
 
@@ -2021,6 +2033,11 @@ packages:
 snapshots:
 
   '@babylonjs/core@9.38.0': {}
+
+  '@babylonjs/loaders@9.38.0(@babylonjs/core@9.38.0)(babylonjs-gltf2interface@9.38.0)':
+    dependencies:
+      '@babylonjs/core': 9.38.0
+      babylonjs-gltf2interface: 9.38.0
 
   '@biomejs/biome@2.6.9':
     optionalDependencies:
@@ -2737,6 +2754,8 @@ snapshots:
   assertion-error@2.0.1: {}
 
   asynckit@0.4.0: {}
+
+  babylonjs-gltf2interface@9.38.0: {}
 
   blake3-wasm@2.1.5: {}
 

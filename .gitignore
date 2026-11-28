@@ -7,5 +7,5 @@ test-results/
 playwright-report/
 .claude/worktrees/
 .claude/settings.local.json
-apps/client/public/assets/models/
+apps/client/.assets/
 .claude/launch.json

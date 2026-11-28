@@ -10,9 +10,10 @@ import {
   type SimEvent,
 } from "@edgewrath/sim";
 import type { InputManager } from "../input/InputManager.js";
+import { AssetCache, cdnAvailable } from "../render/assets.js";
 import { CameraRig, type Pose } from "../render/CameraRig.js";
-import { FighterView } from "../render/FighterView.js";
 import { Fx } from "../render/Fx.js";
+import { type FighterViewLike, makeFighterView, preferredKind } from "../render/views.js";
 import { World } from "../render/World.js";
 import { TINTS as TINT_HEX } from "../ui/flow/common.js";
 import type { Hud } from "../ui/Hud.js";
@@ -34,7 +35,7 @@ export interface SessionCallbacks {
 
 interface CharacterPreview {
   fighter: Fighter;
-  view: FighterView;
+  view: FighterViewLike;
   key: string;
   turn: number;
   showcase: number;
@@ -51,7 +52,8 @@ export class Session {
   readonly world: World;
   readonly rig: CameraRig;
   private fx: Fx;
-  private views: FighterView[] = [];
+  views: FighterViewLike[] = [];
+  readonly assets: AssetCache;
   private game: GameMode | null = null;
   private demo: { make: () => GameMode } | null = null;
   private preview: CharacterPreview | null = null;
@@ -79,6 +81,11 @@ export class Session {
     this.world = new World(engine);
     this.rig = new CameraRig(this.world.scene);
     this.fx = new Fx(this.world.scene);
+    this.assets = new AssetCache(this.world.scene);
+    // KayKit models stream in when the /cdn tree exists; until then the procedural rig is used.
+    void cdnAvailable().then((ok) => {
+      if (ok) this.assets.preloadPlayers();
+    });
     this.rig.update(0, { x: 0, z: -5, face: 0 }, null, 0, 0);
     engine.runRenderLoop(() => this.loop());
     window.addEventListener("resize", () => engine.resize());
@@ -163,14 +170,14 @@ export class Session {
   showCharacter(loadout: FighterLoadout, setIndex = 0, side: "left" | "right" | "center" = "right"): void {
     if (this.game || this.demo) this.stop();
     this.input.enabled = false;
-    const key = `${loadout.cls}:${loadout.armor}:${loadout.tint ?? 0}`;
+    const key = `${loadout.cls}:${loadout.armor}:${loadout.tint ?? 0}:${preferredKind(this.assets, loadout)}`;
     if (this.preview && this.preview.key !== key) this.clearPreview();
     if (!this.preview) {
       const fighter = createFighter(0, loadout);
       fighter.hp = fighter.maxHp;
       this.preview = {
         fighter,
-        view: new FighterView(this.world.scene, this.world.shadows, fighter, tintOf(loadout, 0)),
+        view: makeFighterView(this.world.scene, this.world.shadows, fighter, tintOf(loadout, 0), this.assets),
         key,
         turn: 0.35,
         showcase: 1.2,
@@ -196,6 +203,14 @@ export class Session {
   private updatePreview(dt: number): void {
     const p = this.preview;
     if (!p) return;
+    if (p.view.kind !== preferredKind(this.assets, p.fighter.loadout)) {
+      // A model finished loading: swap the turntable to it.
+      const { loadout, setIndex } = p.fighter;
+      const side = p.side;
+      this.clearPreview();
+      this.showCharacter(loadout, setIndex, side);
+      return;
+    }
     const f = p.fighter;
     // Showcase: periodically perform the right-hand (or left) tap/hold action so the gear reads in motion.
     p.showcase -= dt;
@@ -289,13 +304,14 @@ export class Session {
           !f ||
           v.fighter.loadout.cls !== f.loadout.cls ||
           v.fighter.loadout.armor !== f.loadout.armor ||
-          v.fighter.loadout.tint !== f.loadout.tint
+          v.fighter.loadout.tint !== f.loadout.tint ||
+          v.kind !== preferredKind(this.assets, f.loadout)
         );
       });
     if (!needsRebuild) return;
     for (const v of this.views) v.dispose();
-    this.views = frame.fighters.map(
-      (f, i) => new FighterView(this.world.scene, this.world.shadows, f, tintOf(f.loadout, i)),
+    this.views = frame.fighters.map((f, i) =>
+      makeFighterView(this.world.scene, this.world.shadows, f, tintOf(f.loadout, i), this.assets),
     );
   }
 

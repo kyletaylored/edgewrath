@@ -111,7 +111,19 @@ in-game debug overlay.
 
 ## Art
 
-- **D-040** M1 ships **procedural low-poly characters, items and arena built from Babylon primitives**. Armor weight
+- **D-043** **KayKit models are integrated** (CC0; see CREDITS.md). `KayKitFighterView` instantiates the shared
+  rig per fighter and hides the props baked into the model. Our item models attach to the `handslot.l` and
+  `handslot.r` bones. Attack, dodge, block, hit and death clips are scrubbed by the sim's own action timers, so
+  wind-up, active and recovery line up exactly with the authoritative timing (PRD §4.2). Locomotion and idle
+  clips loop with blending. Armor weight is shown as a material swap on the shared meshes (steel or knit
+  albedo, metalness), and the team color goes on the cape. The pistol stays procedural because KayKit has no
+  gun. If a model fails or hasn't loaded, the procedural rig is used, and the views swap once it arrives.
+- **D-044** **Asset delivery:** the Worker serves models at `/cdn/*` from R2 (`edgewrath-assets[-dev]`, per PRD
+  §2). There's no custom domain yet. In dev and preview, a Vite plugin serves the same paths from
+  `apps/client/.assets` (gitignored, filled by `pnpm assets:fetch`). `/cdn/manifest.json` always answers with
+  JSON, so clients can probe without 404s. Not done: Meshopt/KTX2 compression. The GLBs are 3.6–4.8 MB, mostly
+  animation data, and KTX2 needs the `toktx` toolchain in CI. Revisit when load time matters.
+- **D-040** (superseded by D-043) M1 shipped **procedural low-poly characters, items and arena built from Babylon primitives**. Armor weight
   and class are shown with material swaps and part toggles on one shared rig. Hand items attach to hand nodes.
   KayKit GLBs are **not integrated yet**: downloading the asset packs needs the owner's go-ahead. `FighterView`'s
   `update(dt, fighter, pose)` is the contract a GLB-based view must implement. Until then the M1 item "A Barbarian

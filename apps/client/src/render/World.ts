@@ -136,7 +136,6 @@ export class World {
       seg.position.set(Math.sin(a) * r, 0.55 + (i % 3) * 0.03, Math.cos(a) * r);
       seg.rotation.y = a;
       this.shadows.addShadowCaster(seg);
-      seg.receiveShadows = true;
       const c = capBase.createInstance(`cap${i}`);
       c.position.set(Math.sin(a) * r, 1.15, Math.cos(a) * r);
       c.rotation.y = a;

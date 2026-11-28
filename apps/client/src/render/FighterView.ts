@@ -55,6 +55,7 @@ const PALETTE = {
 };
 
 export class FighterView {
+  readonly kind = "procedural";
   readonly root: TransformNode;
   private body: TransformNode;
   private shoulders: [TransformNode, TransformNode];

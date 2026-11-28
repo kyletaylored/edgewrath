@@ -9,7 +9,7 @@
     "directory": "../../apps/client/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/parties/*", "/api/*"]
+    "run_worker_first": ["/parties/*", "/api/*", "/cdn/*"]
   },
   "durable_objects": {
     "bindings": [
@@ -28,6 +28,7 @@
     }
   ],
   "services": [{ "binding": "API", "service": "edgewrath-api" }],
+  "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets-dev" }],
   "env": {
     "dev": {
       "name": "edgewrath-realtime-dev",
@@ -41,6 +42,7 @@
         }
       ],
       "services": [{ "binding": "API", "service": "edgewrath-api-dev" }],
+      "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets-dev" }],
       "durable_objects": {
         "bindings": [
           { "name": "MatchRoom", "class_name": "MatchRoom" },
@@ -60,6 +62,7 @@
         }
       ],
       "services": [{ "binding": "API", "service": "edgewrath-api" }],
+      "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets" }],
       "durable_objects": {
         "bindings": [
           { "name": "MatchRoom", "class_name": "MatchRoom" },
