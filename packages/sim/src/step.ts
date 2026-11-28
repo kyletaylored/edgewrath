@@ -47,6 +47,7 @@ export function createSim(seed: number, loadouts: FighterLoadout[], config: Part
       roundWinner: -1,
       matchWinner: -1,
       flawless: loadouts.map(() => 1),
+      flawlessRounds: loadouts.map(() => 0),
     },
     config: { matchRules: true, ...config },
     events: [],
@@ -723,6 +724,9 @@ function checkRoundEnd(state: SimState): void {
   m.phase = "roundEnd";
   m.timer = MATCH.roundEndPause;
   m.roundWinner = winner;
-  if (winner !== 2) m.wins[winner] = (m.wins[winner] ?? 0) + 1;
+  if (winner !== 2) {
+    m.wins[winner] = (m.wins[winner] ?? 0) + 1;
+    if (m.flawless[winner] === 1) m.flawlessRounds[winner] = (m.flawlessRounds[winner] ?? 0) + 1;
+  }
   state.events.push({ type: "roundEnd", winner });
 }

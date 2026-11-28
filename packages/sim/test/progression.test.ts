@@ -80,3 +80,15 @@ describe("traits", () => {
     expect(again.events.find((e) => e.type === "taunt")).toMatchObject({ stamina: 0 });
   });
 });
+
+describe("flawless rounds", () => {
+  it("counts a round won without taking damage", () => {
+    let s = fightingSim(loadout("barbarian", "light", [[null, "sword"]]), target());
+    const foe = s.fighters[1];
+    if (!foe) throw new Error();
+    foe.hp = 1;
+    s = run(s, 20, (t) => [input({ buttons: t === 0 ? BTN.RIGHT : 0 })]);
+    expect(s.match.phase).toBe("roundEnd");
+    expect(s.match.flawlessRounds).toEqual([1, 0]);
+  });
+});

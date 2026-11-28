@@ -283,6 +283,9 @@ importers:
       '@edgewrath/content':
         specifier: workspace:*
         version: link:../../packages/content
+      '@edgewrath/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@edgewrath/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

@@ -1,12 +1,24 @@
 import { TICK_HZ } from "@edgewrath/content";
+import {
+  type AccountRow,
+  accountFromRequest,
+  getCharacter,
+  listStash,
+  type MatchRecord,
+  newId,
+  recordMatch,
+  resolveLoadout,
+} from "@edgewrath/db";
 import { decodeClient, encode, PROTOCOL_VERSION, type ServerMessage } from "@edgewrath/protocol";
-import { hashSeed } from "@edgewrath/sim";
+import { type FighterLoadout, hashSeed } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
-import { ServerMatch } from "./server-match.js";
+import { ServerMatch, type SlotMeta } from "./server-match.js";
 
 interface ConnState {
-  guest: string;
+  /** Identity key: the account id when signed in, otherwise the guest id. */
+  key: string;
+  accountId: string | null;
   slot: number;
 }
 
@@ -15,6 +27,8 @@ const TICK_MS = 1000 / TICK_HZ;
 /**
  * One Durable Object per 1v1 match. Runs the authoritative sim at 30 Hz,
  * applies sequence-numbered inputs and broadcasts full-state snapshots.
+ * Signed-in players fight with the gear stored in D1 (never what the client claims),
+ * and when the match ends this room writes the result and pays rewards.
  * Not hibernatable: it holds a live tick loop while the match runs.
  */
 export class MatchRoom extends Server<Env> {
@@ -24,6 +38,7 @@ export class MatchRoom extends Server<Env> {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private nextAt = 0;
   private endedAt = 0;
+  private auth = new Map<string, Promise<AccountRow | null>>();
 
   override onStart(): void {
     const rnd = new Uint32Array(1);
@@ -37,11 +52,16 @@ export class MatchRoom extends Server<Env> {
 
   override onConnect(conn: Connection<ConnState>, ctx: ConnectionContext): void {
     const url = new URL(ctx.request.url);
-    const guest = (url.searchParams.get("guest") ?? conn.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || conn.id;
-    conn.setState({ guest, slot: -1 });
+    const guest = `guest:${(url.searchParams.get("guest") ?? conn.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || conn.id}`;
+    conn.setState({ key: guest, accountId: null, slot: -1 });
+    // Session cookie → account (resolved before the hello is handled).
+    this.auth.set(
+      conn.id,
+      this.env.DB ? accountFromRequest(this.env.DB, ctx.request).catch(() => null) : Promise.resolve(null),
+    );
   }
 
-  override onMessage(conn: Connection<ConnState>, raw: WSMessage): void {
+  override async onMessage(conn: Connection<ConnState>, raw: WSMessage): Promise<void> {
     if (typeof raw !== "string") return;
     const msg = decodeClient(raw);
     const st = conn.state;
@@ -53,21 +73,37 @@ export class MatchRoom extends Server<Env> {
           conn.close(4000, "version");
           return;
         }
-        // One live connection per guest: kick an older socket on reconnect.
-        for (const other of this.getConnections<ConnState>()) {
-          if (other.id !== conn.id && other.state?.guest === st.guest) other.close(4001, "replaced");
+        const account = (await this.auth.get(conn.id)) ?? null;
+        let loadout: FighterLoadout = msg.loadout;
+        let meta: SlotMeta | null = null;
+        let key = st.key;
+        if (account && msg.characterId) {
+          try {
+            const ch = await getCharacter(this.env.DB, account.id, msg.characterId);
+            loadout = resolveLoadout(ch, await listStash(this.env.DB, account.id));
+            meta = { accountId: account.id, characterId: ch.id };
+            key = `acct:${account.id}`;
+          } catch {
+            this.send(conn, { t: "error", message: "That character doesn't belong to you." });
+            conn.close(4003, "character");
+            return;
+          }
         }
-        const slot = this.match.join(st.guest, msg.loadout, Date.now());
+        // One live connection per identity: kick an older socket on reconnect.
+        for (const other of this.getConnections<ConnState>()) {
+          if (other.id !== conn.id && other.state?.key === key) other.close(4001, "replaced");
+        }
+        const slot = this.match.join(key, loadout, Date.now(), meta);
         if (slot < 0) {
           this.send(conn, { t: "error", message: "This room is full. Try another room code." });
           conn.close(4002, "full");
           return;
         }
-        conn.setState({ ...st, slot });
+        conn.setState({ key, accountId: account?.id ?? null, slot });
         this.send(conn, { t: "welcome", you: slot, room: this.name, tickHz: TICK_HZ });
         const players = this.match.slots.filter((s) => s?.connected).length;
         if (this.match.status === "waiting") this.broadcast(encode({ t: "waiting", players }));
-        else this.broadcastOpponent(slot, "reconnected");
+        else if (this.match.lastJoinWasReconnect) this.broadcastOpponent(slot, "reconnected");
         if (this.match.status === "playing") this.startLoop();
         break;
       }
@@ -81,12 +117,13 @@ export class MatchRoom extends Server<Env> {
   }
 
   override onClose(conn: Connection<ConnState>): void {
+    this.auth.delete(conn.id);
     const st = conn.state;
     if (!st || st.slot < 0) return;
     // Ignore closes of sockets that were replaced by a reconnect.
     for (const other of this.getConnections<ConnState>())
-      if (other.state?.guest === st.guest && other.id !== conn.id) return;
-    this.match.leave(st.guest, Date.now());
+      if (other.state?.key === st.key && other.id !== conn.id) return;
+    this.match.leave(st.key, Date.now());
     this.broadcastOpponent(st.slot, "disconnected");
   }
 
@@ -129,18 +166,9 @@ export class MatchRoom extends Server<Env> {
         this.endedAt = now;
         const reason = this.match.endReason ?? "ko";
         this.broadcast(encode({ t: "end", winner: this.match.winner, reason }));
-        // M3: write results and rewards to D1 here (server-authoritative), then shut down.
-        console.log(
-          JSON.stringify({
-            event: "match_end",
-            room: this.name,
-            winner: this.match.winner,
-            reason,
-            tickStats: stats(this.match),
-          }),
-        );
+        this.ctx.waitUntil(this.settle(reason));
       }
-      if (now - this.endedAt > 5000) {
+      if (now - this.endedAt > 6000) {
         for (const c of this.getConnections()) c.close(1000, "match over");
         return;
       }
@@ -149,6 +177,51 @@ export class MatchRoom extends Server<Env> {
     this.nextAt += TICK_MS;
     if (this.nextAt < now - TICK_MS * 5) this.nextAt = now + TICK_MS;
     this.timer = setTimeout(() => this.loop(), Math.max(0, this.nextAt - Date.now()));
+  }
+
+  /** Write the result and pay rewards (server-authoritative; PRD §4.4). */
+  private async settle(reason: "ko" | "forfeit"): Promise<void> {
+    const m = this.match;
+    const state = m.state;
+    const winner = m.winner;
+    const players: MatchRecord["players"] = m.slots.map((s, i) => {
+      if (!s?.meta || !state) return null;
+      const f = state.fighters[i];
+      return {
+        accountId: s.meta.accountId,
+        characterId: s.meta.characterId,
+        result: {
+          won: i === winner,
+          parries: f?.stats.parries ?? 0,
+          flawlessRounds: state.match.flawlessRounds[i] ?? 0,
+        },
+        forfeited: reason === "forfeit" && i !== winner,
+      };
+    });
+    // Same account in both slots (e.g. two tabs): no payout, no farming.
+    const sameAccount = players[0] && players[1] && players[0].accountId === players[1].accountId;
+    let paid: Awaited<ReturnType<typeof recordMatch>> = [null, null];
+    if (this.env.DB && players.some(Boolean) && !sameAccount) {
+      try {
+        paid = await recordMatch(this.env.DB, {
+          id: newId("mtc"),
+          room: this.name,
+          mode: "casual",
+          reason,
+          winnerSlot: winner,
+          players,
+          stats: { ticks: state?.tick ?? 0, wins: state?.match.wins ?? [], tick: stats(m) },
+        });
+      } catch (e) {
+        console.error("recordMatch failed", e);
+      }
+    }
+    for (const c of this.getConnections<ConnState>()) {
+      const slot = c.state?.slot ?? -1;
+      const p = slot >= 0 ? paid[slot] : null;
+      this.send(c, p ? { t: "rewards", guest: false, ...p } : { t: "rewards", guest: true, gold: 0, xp: 0, level: 0 });
+    }
+    console.log(JSON.stringify({ event: "match_end", room: this.name, winner, reason, paid, tickStats: stats(m) }));
   }
 
   /** GET /parties/match-room/<room> → timing stats for the go/no-go report. */

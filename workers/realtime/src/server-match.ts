@@ -21,8 +21,15 @@ const MAX_QUEUE = 4;
 const EVENT_HISTORY_TICKS = 4;
 const STATS_WINDOW = 300;
 
+export interface SlotMeta {
+  accountId: string;
+  characterId: string;
+}
+
 export interface PlayerSlot {
   guest: string;
+  /** Signed-in players only: who gets paid. Guests play for glory. */
+  meta: SlotMeta | null;
   loadout: FighterLoadout;
   queue: InputFrame[];
   lastInput: InputFrame;
@@ -54,12 +61,15 @@ export class ServerMatch {
   /** Inputs that arrived when the queue was empty (server had to repeat the last input). */
   starvedTicks = 0;
   droppedInputs = 0;
+  /** True when the most recent join() re-attached an existing slot. */
+  lastJoinWasReconnect = false;
 
   constructor(private readonly seed: number) {}
 
   /** Join or rejoin. Returns the slot index, or -1 if the room is full. */
-  join(guest: string, loadout: FighterLoadout, now: number): number {
+  join(guest: string, loadout: FighterLoadout, now: number, meta: SlotMeta | null = null): number {
     const existing = this.slots.findIndex((s) => s?.guest === guest);
+    this.lastJoinWasReconnect = existing >= 0;
     if (existing >= 0) {
       const s = this.slots[existing];
       if (s) {
@@ -74,6 +84,7 @@ export class ServerMatch {
     if (free < 0) return -1;
     this.slots[free] = {
       guest,
+      meta,
       loadout,
       queue: [],
       lastInput: { ...NEUTRAL_INPUT },

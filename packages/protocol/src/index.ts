@@ -16,7 +16,7 @@ export const MAX_INPUTS_PER_MESSAGE = 12;
 // ---------------------------------------------------------------- client → server
 
 export type ClientMessage =
-  | { t: "hello"; v: number; loadout: FighterLoadout }
+  | { t: "hello"; v: number; loadout: FighterLoadout; characterId?: string }
   | { t: "input"; frames: InputFrame[] }
   | { t: "ping"; id: number; c: number };
 
@@ -48,6 +48,8 @@ export type ServerMessage =
   | { t: "pong"; id: number; c: number }
   | { t: "opponent"; status: "disconnected" | "reconnected"; grace: number }
   | { t: "end"; winner: number; reason: "ko" | "forfeit" }
+  /** Server-granted rewards after a match. `guest` = not signed in, nothing paid. */
+  | { t: "rewards"; guest: boolean; gold: number; xp: number; level: number }
   | { t: "error"; message: string };
 
 // ---------------------------------------------------------------- matchmaker
@@ -124,7 +126,10 @@ export function decodeClient(raw: string): ClientMessage | null {
   switch (r.t) {
     case "hello": {
       const loadout = sanitizeLoadout(r.loadout);
-      return loadout ? { t: "hello", v: clampInt(r.v, 0, 1000), loadout } : null;
+      if (!loadout) return null;
+      const characterId =
+        typeof r.characterId === "string" && /^[\w-]{1,64}$/.test(r.characterId) ? r.characterId : undefined;
+      return { t: "hello", v: clampInt(r.v, 0, 1000), loadout, characterId };
     }
     case "input": {
       if (!Array.isArray(r.frames)) return null;

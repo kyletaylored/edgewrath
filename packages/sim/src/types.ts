@@ -126,8 +126,10 @@ export interface MatchState {
   /** -1 none yet, 2 = draw. */
   roundWinner: number;
   matchWinner: number;
-  /** Per-round flawless flags per fighter, for rewards. */
+  /** Per-round flawless flags per fighter (1 until they take damage this round). */
   flawless: number[];
+  /** Rounds each fighter won without taking damage (PvP reward bonus). */
+  flawlessRounds: number[];
 }
 
 export interface SimConfig {

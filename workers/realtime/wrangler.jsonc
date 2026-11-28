@@ -19,10 +19,28 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MatchRoom", "Matchmaker"] }],
   "vars": { "ENVIRONMENT": "local" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "edgewrath-db-dev",
+      "database_id": "5a0f6f36-d7c2-47e2-a854-d1da40cbb827",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "services": [{ "binding": "API", "service": "edgewrath-api" }],
   "env": {
     "dev": {
       "name": "edgewrath-realtime-dev",
       "vars": { "ENVIRONMENT": "dev" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "edgewrath-db-dev",
+          "database_id": "5a0f6f36-d7c2-47e2-a854-d1da40cbb827",
+          "migrations_dir": "../../packages/db/migrations"
+        }
+      ],
+      "services": [{ "binding": "API", "service": "edgewrath-api-dev" }],
       "durable_objects": {
         "bindings": [
           { "name": "MatchRoom", "class_name": "MatchRoom" },
@@ -33,6 +51,15 @@
     "production": {
       "name": "edgewrath-realtime",
       "vars": { "ENVIRONMENT": "production" },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "edgewrath-db",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "../../packages/db/migrations"
+        }
+      ],
+      "services": [{ "binding": "API", "service": "edgewrath-api" }],
       "durable_objects": {
         "bindings": [
           { "name": "MatchRoom", "class_name": "MatchRoom" },
