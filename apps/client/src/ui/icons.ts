@@ -54,6 +54,14 @@ const CUSTOM: Record<string, Node> = {
   pistol: p("M3 8h15l1.5-1.5H21V11h-6l-1.5 2.5H10L8.5 19H5l1.5-6.5L3 11Z", "M11 11v2.5"),
   // Flared scattergun: stock, short barrel opening into a bell.
   blunderbuss: p("M2 15.5 6 14h7l5-3.5h3.5v6H18l-5-2H9l-1.5 3.5H4Z", "M10 14v2"),
+  // Crank repeater: a bundle of barrels, a drum and a crank handle.
+  repeater: p("M3 15h3l1-2h11v4H7l-1-2", "M7 11.5h11", "M18 11.5h3", "M18 15h3", "M10 17v3", "M10 20h2.5"),
+  // Flamethrower: a fuel tank, a hose and a nozzle with a lick of flame.
+  flamethrower: p(
+    "M3 10h5v7H3Z",
+    "M8 13.5h4l1-1.5h4",
+    "M17 12c1.5-.5 2.5-2 2.5-3.5 1 1 1.5 2.5 1.5 3.5a2.5 2.5 0 0 1-4 2",
+  ),
   // Long gun: thin barrel the width of the grid, a small stock.
   arquebus: p("M2 14.5 5 13h17v2H9.5L8 18H4.5L5.5 15Z", "M12 13v-1.5", "M20 13v-1"),
   bow: p("M5 3c9 .5 15.5 7 16 16", "M5 3 21 19", "M3 21l9.5-9.5", "M3 18v3h3"),

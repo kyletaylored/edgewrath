@@ -181,6 +181,8 @@ export interface Projectile {
   dmgMul: number;
   /** Magic school of a spell bolt, for its on-hit rider. */
   school?: SpellSchool;
+  /** Bombs: explode on impact or at the end of their flight, hitting every foe in this radius. */
+  aoe?: number;
 }
 
 export type MatchPhase = "countdown" | "fighting" | "roundEnd" | "matchEnd";
@@ -268,6 +270,7 @@ export type SimEvent =
   | { type: "smoke"; fighter: number; x: number; z: number }
   | { type: "sneak"; fighter: number; target: number }
   | { type: "shockwave"; fighter: number; x: number; z: number }
+  | { type: "explode"; fighter: number; x: number; z: number; radius: number }
   | { type: "roundStart"; round: number }
   | { type: "roundEnd"; winner: number }
   | { type: "matchEnd"; winner: number };

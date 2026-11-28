@@ -16,14 +16,17 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 1. Put the data and any player-facing text (name, flavor, `text`) in `packages/content`, not in client code.
 2. Check the field guide shows it correctly. New categories, kinds or concepts need a section or a line in
    `src/docs/main.ts` (for example, a new `ItemAction` kind needs a case in `action()`). New lore goes in `lore.ts`.
-3. Build and open `/docs` to confirm it renders, and that nothing removed is still described.
+3. Build and open `/docs` to confirm it renders, and that nothing removed is still described. The markdown
+   versions (`/llms.txt`, `/llms-full.txt`) come from `apps/client/src/docs/markdown.ts`: give new concepts a line
+   there too. The issue-triage bot reads `llms-full.txt`, so a gap there means worse bug triage.
 4. Add a CHANGELOG entry under **Unreleased** (see Releases).
 
 ## Weapons
 
-- Item models attach to KayKit hand slots. Slot `+Y` points forward in every pose, so blades, barrels and necks
+- Item models attach to KayKit hand slots. In the idle, run and melee poses, slot `+Y` points forward, so blades
   run along `+Y`. Slot `X` is up in the left hand and down in the right, so the two hands are 180° apart about the
-  grip.
+  grip. The ranged aim clips are different: the right hand's `+X` points forward and `+Y` up. Measure the real
+  pose with animation blending off before trusting a screenshot.
 - A model with a front and back along `X` (an axe head, a cleaver) needs to be in `FLIP_IN_RIGHT_HAND` in
   `apps/client/src/render/KayKitFighterView.ts`. Shields don't, because their face mirrors outward on its own.
 - **Every new weapon:** check it in both hands, side-on, before shipping. Two-handers attach to the right hand.
@@ -31,6 +34,9 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 - Ranged attacks must stay parryable. A test holds every one to at least `MIN_RANGED_REACTION` (0.4 s) from
   wind-up to impact at 6 m, quickened or not.
 - Guns (Contraptions) keep their own ammo in `fighter.ammo[itemId]`.
+- Procedural guns are built barrel-along-`+X`, up-along-`+Y`, and listed in `GUNS` (KayKitFighterView). `aimGuns()`
+  points them along the facing after animations run: low ready at rest, level by 70% of the wind-up. A new gun
+  needs an entry there, a model in both fighter views, and a check side-on at rest and firing in both hands.
 
 ## Releases
 
@@ -39,6 +45,13 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
   tagged release; `pnpm deploy:dev` deploys any commit.
 - Commit straight to `main` during main development (no feature branches yet).
 - Ask before deploying to production or pushing to GitHub.
+
+## Bug reports
+
+- The in-game bug button (`ui/BugReport.ts`) opens `.github/ISSUE_TEMPLATE/bug_report.yml` prefilled by field id.
+  Renaming a form field id breaks the prefill, so change both together. Never put player data in the URL.
+- `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` (Claude, structured output, fixed label
+  list) on new issues. It needs the `ANTHROPIC_API_KEY` repository secret and skips without it.
 
 ## Working here
 

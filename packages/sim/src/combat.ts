@@ -34,6 +34,8 @@ export interface HitSpec {
   fromZ: number;
   /** Set for Sorcerer spells (focus bolts and beams): the school's on-hit rider. */
   school?: SpellSchool;
+  /** Item-level burn (the flamethrower). */
+  burn?: { damage: number; duration: number };
 }
 
 export type HitResult = "evaded" | "parried" | "hit";
@@ -173,6 +175,9 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
     target.burn = { dps: b.damage / b.duration, t: b.duration, source: attacker.id };
   }
   if (dmg > 0 && hit.school === "frost") target.chill = SCHOOL_TUNING.frostChill.duration;
+  if (dmg > 0 && hit.burn && !def.burnImmune) {
+    target.burn = { dps: hit.burn.damage / hit.burn.duration, t: hit.burn.duration, source: attacker.id };
+  }
   // Horde blessings: Vampire Lite heals the attacker, Spicy sets the target on fire.
   for (const b of atk.blessings) {
     if (b.healPerHit && dmg > 0 && attacker.hp > 0) {

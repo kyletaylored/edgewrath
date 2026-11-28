@@ -23,6 +23,16 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   blessings and enemies, read from the game's own data. Linked from the main menu.
 - Active blessings show as badges on the player plate; the blessing picker is a centered card with an icon per
   blessing.
+- Three more Contraptions: the Hand Crank (two-handed crank repeater), The Bad Idea (two-handed flamethrower whose
+  hits burn) and the Boom Pot (thrown bomb that explodes for area damage).
+- Guns are carried at low ready and raised to the shoulder over the wind-up before they fire; left-hand guns use a
+  two-handed raise.
+- Report a bug: a button beside the speaker (and in the pause menu) opens a prefilled GitHub issue form with the
+  game version, mode, class and setup.
+- An issue-triage bot (GitHub Actions + Claude) summarizes new reports against the field guide, flags intended
+  behavior, asks for missing details and labels the issue. Needs an `ANTHROPIC_API_KEY` repository secret.
+- `/llms.txt`, `/docs/llms.txt` and `/llms-full.txt`: the field guide in markdown for LLMs, generated from the
+  game's data.
 
 ### Changed
 
@@ -36,7 +46,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 - Blessings and the horde HUD no longer carry over into the next match after quitting.
 - Big Head Mode now makes your head big.
 - The mouse is released as soon as a match ends, so the results screen is clickable without pressing Escape.
-- Axes (and other front-and-back weapons) no longer face the wielder in the right hand; guns point forward.
+- Axes (and other front-and-back weapons) no longer face the wielder in the right hand; guns point forward in
+  either hand and in every pose instead of sideways.
 - The camera no longer clips into the stands near the arena edge; it rises to look over the barrier.
 - Sorcerer beams come from the casting hand instead of the head; bolts and tracers fly at chest height.
 

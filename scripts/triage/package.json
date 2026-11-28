@@ -1,0 +1,12 @@
+{
+  "name": "edgewrath-issue-triage",
+  "private": true,
+  "type": "module",
+  "description": "GitHub issue triage bot (run by .github/workflows/issue-triage.yml). Not part of the pnpm workspace.",
+  "scripts": {
+    "triage": "node triage.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0"
+  }
+}

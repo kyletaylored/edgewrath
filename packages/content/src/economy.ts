@@ -71,6 +71,9 @@ const HAND_ITEMS: ItemId[] = [
   "pistol",
   "blunderbuss",
   "arquebus",
+  "repeater",
+  "flamethrower",
+  "bomb",
   "dagger",
   "lute",
 ];

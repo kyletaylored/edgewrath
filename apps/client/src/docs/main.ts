@@ -75,7 +75,9 @@ function action(a: ItemAction): string {
     case "melee":
       return `Swing: ${a.damage} dmg, ${a.poise} poise, ${a.reach} m reach`;
     case "projectile":
-      return `Bolt: ${a.damage} dmg, ${a.poise} poise, ${a.speed} m/s, ${a.range} m`;
+      return a.aoe
+        ? `Thrown bomb: ${a.damage} dmg and ${a.poise} poise to everyone within ${a.aoe} m of where it lands, up to ${a.range} m`
+        : `Bolt: ${a.damage} dmg, ${a.poise} poise, ${a.speed} m/s, ${a.range} m`;
     case "beam":
       return `Beam: ${a.dps} dmg/s, ${a.poisePerSec} poise/s, up to ${a.maxChannel} s, ${a.range} m`;
     case "hitscan":
@@ -89,6 +91,9 @@ function action(a: ItemAction): string {
 
 function itemRow(id: ItemId): string {
   const it = ITEMS[id];
+  const burn = it.burnOnHit
+    ? `<p class="meta">Every hit sets the target burning: ${it.burnOnHit.damage} damage over ${it.burnOnHit.duration} s</p>`
+    : "";
   const ammo = it.ammo
     ? `<p class="meta">${it.ammo.magazine}-round magazine · ${it.ammo.perRound} rounds per round · ${it.ammo.reload} s reload</p>`
     : "";
@@ -99,7 +104,7 @@ function itemRow(id: ItemId): string {
     <dl>
       <dt>Tap</dt><dd>${action(it.tap)} · ${s(it.tap.windup)} wind-up · ${it.tap.stamina} stamina</dd>
       <dt>Hold</dt><dd>${action(it.hold)} · ${s(it.hold.windup)} wind-up · ${it.hold.stamina} stamina</dd>
-    </dl>${ammo}
+    </dl>${ammo}${burn}
   </article>`;
 }
 
@@ -228,6 +233,7 @@ function render(): string {
     <nav>${nav.map(([id, t]) => `<a href="#${id}">${t}</a>`).join("")}</nav>
     <nav class="classes">${CLASS_IDS.map((c) => `<a href="#class-${c}">${CLASSES[c].name}</a>`).join("")}</nav>
     <a class="play" href="/">Play</a>
+    <p class="meta llms"><a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a> · <a href="https://github.com/kyletaylored/edgewrath/issues/new?template=bug_report.yml">Report a bug</a></p>
   </aside>
   <main>
     <section id="world">

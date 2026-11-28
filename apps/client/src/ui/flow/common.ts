@@ -83,7 +83,9 @@ function actionLine(label: string, a: ItemAction, mul: number): string {
     case "melee":
       return `<tr><th>${label}</th><td>${d(a.damage)} dmg · ${a.poise} poise · ${a.reach} m</td><td>${ms(a.windup)} wind-up</td></tr>`;
     case "projectile":
-      return `<tr><th>${label}</th><td>Bolt ${d(a.damage)} dmg · ${a.speed} m/s</td><td>${ms(a.windup)} wind-up</td></tr>`;
+      return a.aoe
+        ? `<tr><th>${label}</th><td>Thrown bomb ${d(a.damage)} dmg in ${a.aoe} m · ${a.range} m</td><td>${ms(a.windup)} wind-up</td></tr>`
+        : `<tr><th>${label}</th><td>Bolt ${d(a.damage)} dmg · ${a.speed} m/s</td><td>${ms(a.windup)} wind-up</td></tr>`;
     case "beam":
       return `<tr><th>${label}</th><td>Beam ${d(a.dps)} dmg/s · up to ${a.maxChannel} s</td><td>${ms(a.windup)} wind-up</td></tr>`;
     case "hitscan":
@@ -166,6 +168,9 @@ export const ITEM_ICON: Record<ItemId, string> = {
   pistol: icon("pistol"),
   blunderbuss: icon("blunderbuss"),
   arquebus: icon("arquebus"),
+  repeater: icon("repeater"),
+  flamethrower: icon("flamethrower"),
+  bomb: icon("bomb"),
   dagger: icon("dagger"),
   lute: icon("lute"),
 };

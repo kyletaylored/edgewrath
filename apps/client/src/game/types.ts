@@ -7,7 +7,7 @@ export interface RenderFrame {
   fighters: Fighter[];
   /** Interpolated / predicted positions to draw at. */
   poses: Pose[];
-  projectiles: Pick<Projectile, "id" | "x" | "z">[];
+  projectiles: Pick<Projectile, "id" | "x" | "z" | "school" | "aoe" | "traveled" | "range">[];
   match: MatchState;
   /** Horde runs only. */
   horde?: HordeState;

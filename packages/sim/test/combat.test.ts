@@ -323,3 +323,23 @@ describe("aim, guns and magic schools", () => {
     );
   });
 });
+
+describe("modern weapons", () => {
+  it("a Boom Pot explodes and hits every foe in its radius, spending its charge", () => {
+    const thrower = loadout("rogue", "light", [["bomb", "dagger"]]);
+    const s = fightingSim(thrower, dummy("none"), 5);
+    const t = Math.ceil((ITEMS.bomb.tap.windup + 5 / 13 + 0.2) / DT);
+    const out = runCollect(s, t, (k) => [input({ buttons: k === 0 ? BTN.LEFT : 0 })]);
+    expect(out.events.some((e) => e.type === "explode")).toBe(true);
+    expect(out.events.some((e) => e.type === "hit")).toBe(true);
+    expect(out.state.fighters[0]?.ammo.bomb?.mag).toBe(0);
+  });
+
+  it("the flamethrower sets its target burning", () => {
+    const pyro = loadout("barbarian", "light", [["flamethrower", "flamethrower"]]);
+    const s = fightingSim(pyro, dummy("none"), 3);
+    const t = Math.ceil((ITEMS.flamethrower.tap.windup + 0.4) / DT);
+    const out = run(s, t, (k) => [input({ buttons: k === 0 ? BTN.RIGHT : 0 })]);
+    expect(out.fighters[1]?.burn).not.toBeNull();
+  });
+});

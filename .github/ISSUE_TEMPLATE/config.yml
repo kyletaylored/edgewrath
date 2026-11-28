@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Field guide
+    url: https://edgewrath.kyletaylor.dev/docs/
+    about: How classes, items, blessings and controls are supposed to work.

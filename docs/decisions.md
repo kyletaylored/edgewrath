@@ -295,9 +295,22 @@ in-game debug overlay.
   Arcane +10% damage, Fire 3 burn over 1.5 s, Frost −30% move speed for 1.5 s, Storm ×1.6 poise.
 - **D-092** Grip orientation: KayKit hand slots are 180° apart about the grip; item models are authored for the left
   slot. Front-and-back models (axes) are turned around the grip in the right hand (`FLIP_IN_RIGHT_HAND`); shields
-  aren't. Procedural guns run along slot +Y with "up" mirrored per hand.
+  aren't. Procedural guns were first built along slot +Y; superseded by D-094.
 - **D-093** The field guide (/docs) is a second Vite page rendered from `@edgewrath/content`, with world prose in
   `content/src/lore.ts`. CLAUDE.md requires keeping it in sync with content changes.
+- **D-094** Gun orientation is set per frame, not by the rig. Measured: the right hand's slot +X points forward and
+  +Y up only in the ranged Aiming/Shoot clips, and +X points down in Idle. So procedural guns are built along +X,
+  and after the animation pass `aimGuns()` sets their world rotation to the facing, pitched −0.6 rad at rest (low
+  ready) and level by 70% of the wind-up. The body plays 1H/2H Aiming → Shoot/Shooting, Throw for bombs, and
+  the 2H clips for left-hand guns, because KayKit animates one-handed aiming only on the right arm.
+- **D-095** More Contraptions: Hand Crank (hitscan + long fan), The Bad Idea (a short beam with item-level
+  `burnOnHit` and one charge per action), Boom Pot (a projectile with `aoe`: it explodes on contact or where it
+  lands, emitting `explode`). Bombs and flamethrowers spend their charge when the action starts.
+- **D-096** Bug reports go to public GitHub issues through an issue form prefilled by field id (version, mode,
+  setup; no player data). A GitHub Action triages each new issue with Claude Opus 5.5: medium effort, JSON-schema
+  output, server-side refusal fallback, field guide cached in the system prompt, and the issue text passed as
+  untrusted data. It applies only allow-listed labels. The field guide's markdown (`/llms-full.txt`) is generated at
+  build time through Vite's SSR loader, so it shares the content tables with the HTML guide.
 
 ## M1 acceptance status
 

@@ -337,3 +337,9 @@ body.docs {
     font-size: 38px;
   }
 }
+.docs .side .llms {
+  margin-top: 16px;
+}
+.docs .side .llms a {
+  color: var(--ink-3);
+}

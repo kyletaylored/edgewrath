@@ -743,7 +743,7 @@ export class Session {
       }
       case "fire": {
         const cue: Cue =
-          e.item === "pistol" || e.item === "arquebus"
+          e.item === "pistol" || e.item === "arquebus" || e.item === "repeater"
             ? "pistol"
             : e.item === "blunderbuss"
               ? "blast"
@@ -796,6 +796,10 @@ export class Session {
         break;
       case "taunt":
         at(e.fighter, "taunt");
+        break;
+      case "explode":
+        at(e.fighter, "blast", 1);
+        this.rig.addShake(0.2);
         break;
       case "waveStart":
         audio.play(e.boss ? "bossWave" : "waveStart");

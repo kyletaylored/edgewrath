@@ -14,6 +14,7 @@ import { Session } from "./game/Session.js";
 import { InputManager } from "./input/InputManager.js";
 import type { OnlineChoice } from "./net/connect.js";
 import { Account, type CharacterView, resolveGear } from "./profile/roster.js";
+import { type BugContext, bugReportUrl, mountBugButton } from "./ui/BugReport.js";
 import { showDialog } from "./ui/dialog.js";
 import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
 import { Hud } from "./ui/Hud.js";
@@ -115,9 +116,43 @@ const session = new Session(engine, input, hud, popups, {
     showDialog(menuRoot, input, "Paused", "Catch your breath. The dice can wait.", [
       { label: "Resume", action: () => session.setPaused(false) },
       { label: "Quit to menu", action: () => toFlow((f) => f.mainMenu()) },
+      {
+        label: "Report a bug",
+        action: () => {
+          window.open(bugReportUrl(bugContext()), "_blank", "noopener");
+          session.setPaused(false);
+        },
+      },
     ]);
   },
 });
+
+/** What a bug report says about the current game: mode, class and gear. Nothing about the player. */
+function bugContext(): BugContext {
+  const game = session.active;
+  const frame = session.frameData;
+  const me = frame?.fighters[frame.localId];
+  const mode = !game
+    ? "Menus"
+    : frame?.horde
+      ? "Horde"
+      : game.kind === "online"
+        ? "Online duel"
+        : lastOffline?.training
+          ? "Training"
+          : "Duel vs AI";
+  const details = me
+    ? [
+        `Class: ${me.loadout.cls}${me.loadout.school ? ` (${me.loadout.school})` : ""}`,
+        `Armor: ${me.loadout.armor}`,
+        `Active set ${me.setIndex + 1}: ${(me.loadout.sets[me.setIndex] ?? []).map((i) => i ?? "empty").join(" + ")}`,
+        ...(me.loadout.blessings?.length ? [`Blessings: ${me.loadout.blessings.join(", ")}`] : []),
+        `Round ${frame?.match.round ?? "?"}, phase ${frame?.match.phase ?? "?"}`,
+      ]
+    : [`Screen: ${menuRoot.className.replace("flow", "").trim() || "menu"}`];
+  return { mode, details, device: input.device };
+}
+mountBugButton(bugContext);
 
 document.body.dataset.device = input.device;
 input.onDeviceChange((d) => {

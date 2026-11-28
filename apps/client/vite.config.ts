@@ -2,7 +2,7 @@ import { execSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { createServer, defineConfig, type Plugin, type ViteDevServer } from "vite";
 
 const ASSET_DIR = join(import.meta.dirname, ".assets");
 const TYPES: Record<string, string> = {
@@ -75,9 +75,54 @@ function buildInfo() {
   };
 }
 
+/**
+ * /llms.txt, /docs/llms.txt and /llms-full.txt: markdown versions of the field guide, rendered from
+ * @edgewrath/content by src/docs/markdown.ts (through Vite's SSR loader, so the TS sources load as-is).
+ */
+function llms(): Plugin {
+  const info = buildInfo();
+  const version = `v${info.version}${info.ahead ? `+${info.ahead}` : ""}`;
+  const render = async (server: ViteDevServer) => {
+    const m = (await server.ssrLoadModule("/src/docs/markdown.ts")) as {
+      llmsIndex: (v: string) => string;
+      llmsFull: (v: string) => string;
+    };
+    return { index: m.llmsIndex(version), full: m.llmsFull(version) };
+  };
+  return {
+    name: "edgewrath-llms",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const url = req.url?.split("?")[0];
+        if (url !== "/llms.txt" && url !== "/docs/llms.txt" && url !== "/llms-full.txt") return next();
+        const t = await render(server);
+        res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+        res.end(url === "/llms-full.txt" ? t.full : t.index);
+      });
+    },
+    async generateBundle() {
+      const server = await createServer({
+        configFile: false,
+        root: import.meta.dirname,
+        logLevel: "silent",
+        appType: "custom",
+        server: { middlewareMode: true, hmr: false, ws: false },
+      });
+      try {
+        const t = await render(server);
+        this.emitFile({ type: "asset", fileName: "llms.txt", source: t.index });
+        this.emitFile({ type: "asset", fileName: "docs/llms.txt", source: t.index });
+        this.emitFile({ type: "asset", fileName: "llms-full.txt", source: t.full });
+      } finally {
+        await server.close();
+      }
+    },
+  };
+}
+
 // During `pnpm dev`, proxy realtime traffic to a local `wrangler dev` (port 8787).
 export default defineConfig({
-  plugins: [cdn()],
+  plugins: [cdn(), llms()],
   define: { __BUILD__: JSON.stringify(buildInfo()) },
   server: {
     port: 5173,

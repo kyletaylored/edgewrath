@@ -3,6 +3,7 @@ import {
   type AnimationGroup,
   Color3,
   type InstantiatedEntries,
+  Matrix,
   type Mesh,
   MeshBuilder,
   PBRMaterial,
@@ -54,6 +55,11 @@ const ITEM_MODEL_FOR: Partial<Record<ItemId, ItemModelKey>> = {
  */
 const FLIP_IN_RIGHT_HAND = new Set<ItemModelKey>(["axe", "greataxe", "skeletonAxe"]);
 
+/** Procedural Contraptions, oriented every frame by aimGuns(). */
+const GUNS = new Set<ItemId>(["pistol", "blunderbuss", "arquebus", "repeater", "flamethrower", "bomb"]);
+/** Barrel pitch at rest (low ready, radians), raised to level over the wind-up. */
+const GUN_REST_PITCH = -0.6;
+
 /** Height the KayKit rigs are scaled to (meters). */
 const TARGET_HEIGHT = 1.85;
 /** Height of the roll's hub above the ground (about the hips). */
@@ -96,6 +102,10 @@ export class KayKitFighterView implements FighterViewLike {
   private armorKey = "";
   private deadT = 0;
   private disposers: (() => void)[] = [];
+  /** Procedural gun nodes per hand, and their current barrel pitch (radians, 0 = level). */
+  private gunNodes: [TransformNode | null, TransformNode | null] = [null, null];
+  private gunPitch: [number, number] = [GUN_REST_PITCH, GUN_REST_PITCH];
+  private face = 0;
 
   constructor(
     private scene: Scene,
@@ -129,6 +139,7 @@ export class KayKitFighterView implements FighterViewLike {
     // Animation clips write bone transforms every frame, so the Big Head scale goes on afterwards.
     const obs = scene.onAfterAnimationsObservable.add(() => {
       if (this.headBone) this.headBone.scaling.setAll(this.bigHead ? 1.9 : 1);
+      this.aimGuns();
     });
     this.disposers.push(() => scene.onAfterAnimationsObservable.remove(obs));
 
@@ -214,6 +225,7 @@ export class KayKitFighterView implements FighterViewLike {
     for (const it of this.items) it?.dispose();
     this.items = [null, null];
     this.itemMaterials = [];
+    this.gunNodes = [null, null];
     const attach = (hand: 0 | 1, id: ItemId) => {
       const slot = this.handslots[hand];
       if (!slot) return;
@@ -286,58 +298,112 @@ export class KayKitFighterView implements FighterViewLike {
         0.06,
         0.42,
       );
-    } else if (id === "blunderbuss" || id === "arquebus" || id === "pistol") {
-      const up = hand === 0 ? 1 : -1;
-      const long = id === "arquebus";
-      const len = id === "pistol" ? 0.34 : long ? 1.0 : 0.6;
-      const bore = id === "pistol" ? 0.06 : long ? 0.05 : 0.07;
-      // Barrel forward along +Y, sitting just above the grip.
-      add(
-        MeshBuilder.CreateCylinder(`${node.name}_barrel`, { height: len, diameter: bore, tessellation: 10 }, scene),
-        dark,
-        up * 0.06,
-        len / 2 + 0.04,
-        0,
-      );
-      if (id === "blunderbuss") {
+    } else if (GUNS.has(id)) {
+      // Guns are built barrel-along-+X, up-along-+Y (the right hand's aiming frame). aimGuns() orients them each
+      // frame, so the same model works in either hand and in every clip.
+      const bar = (name: string, len: number, dia: number, y: number, z: number, mat: StandardMaterial) => {
+        const c = MeshBuilder.CreateCylinder(
+          `${node.name}_${name}`,
+          { height: len, diameter: dia, tessellation: 10 },
+          scene,
+        );
+        c.rotation.z = -Math.PI / 2; // cylinder axis Y -> X
+        add(c, mat, len / 2 + 0.04, y, z);
+        return c;
+      };
+      if (id === "bomb") {
+        add(MeshBuilder.CreateSphere(`${node.name}_pot`, { diameter: 0.22, segments: 8 }, scene), wood, 0.08, 0.04, 0);
         add(
-          MeshBuilder.CreateCylinder(
+          MeshBuilder.CreateCylinder(`${node.name}_fuse`, { height: 0.08, diameter: 0.02, tessellation: 6 }, scene),
+          dark,
+          0.08,
+          0.18,
+          0,
+        );
+      } else if (id === "repeater") {
+        for (const [y, z] of [
+          [0.09, 0.03],
+          [0.09, -0.03],
+          [0.14, 0],
+        ] as const)
+          bar(`b${y}${z}`, 0.75, 0.035, y, z, dark);
+        add(
+          MeshBuilder.CreateCylinder(`${node.name}_drum`, { height: 0.16, diameter: 0.14, tessellation: 10 }, scene),
+          dark,
+          0.12,
+          0.11,
+          0,
+        );
+        add(
+          MeshBuilder.CreateBox(`${node.name}_crank`, { width: 0.03, height: 0.12, depth: 0.03 }, scene),
+          wood,
+          0.05,
+          0.11,
+          0.1,
+        );
+        add(
+          MeshBuilder.CreateBox(`${node.name}_stock`, { width: 0.32, height: 0.1, depth: 0.07 }, scene),
+          wood,
+          -0.14,
+          0.04,
+          0,
+        );
+      } else if (id === "flamethrower") {
+        add(
+          MeshBuilder.CreateCylinder(`${node.name}_tank`, { height: 0.32, diameter: 0.14, tessellation: 12 }, scene),
+          dark,
+          -0.08,
+          0.12,
+          -0.08,
+        );
+        bar("pipe", 0.55, 0.05, 0.08, 0, dark);
+        const tip = MeshBuilder.CreateCylinder(
+          `${node.name}_tip`,
+          { height: 0.08, diameterTop: 0.04, diameterBottom: 0.09, tessellation: 10 },
+          scene,
+        );
+        tip.rotation.z = -Math.PI / 2;
+        add(tip, wood, 0.63, 0.08, 0);
+      } else {
+        const long = id === "arquebus";
+        const len = id === "pistol" ? 0.32 : long ? 0.95 : 0.58;
+        bar("barrel", len, id === "pistol" ? 0.06 : long ? 0.05 : 0.07, 0.07, 0, dark);
+        if (id === "blunderbuss") {
+          const bell = MeshBuilder.CreateCylinder(
             `${node.name}_bell`,
             { height: 0.14, diameterTop: 0.17, diameterBottom: 0.07, tessellation: 12 },
             scene,
-          ),
-          dark,
-          up * 0.06,
-          len + 0.1,
-          0,
-        );
+          );
+          bell.rotation.z = -Math.PI / 2;
+          add(bell, dark, len + 0.1, 0.07, 0);
+        }
+        if (id === "pistol") {
+          const drum = MeshBuilder.CreateCylinder(
+            `${node.name}_drum`,
+            { height: 0.08, diameter: 0.1, tessellation: 6 },
+            scene,
+          );
+          drum.rotation.z = -Math.PI / 2;
+          add(drum, dark, 0.08, 0.07, 0);
+        } else {
+          add(
+            MeshBuilder.CreateBox(`${node.name}_stock`, { width: long ? 0.45 : 0.34, height: 0.1, depth: 0.07 }, scene),
+            wood,
+            long ? -0.18 : -0.12,
+            0.02,
+            0,
+          );
+        }
       }
-      if (id === "pistol") {
-        add(
-          MeshBuilder.CreateCylinder(`${node.name}_drum`, { height: 0.08, diameter: 0.1, tessellation: 6 }, scene),
-          dark,
-          up * 0.06,
-          0.08,
-          0,
-        );
-      } else {
-        // Stock runs back from the grip, dropping a little below the barrel line.
-        add(
-          MeshBuilder.CreateBox(`${node.name}_stock`, { width: 0.1, height: long ? 0.5 : 0.36, depth: 0.07 }, scene),
-          wood,
-          -up * 0.01,
-          long ? -0.2 : -0.12,
-          0,
-        );
-      }
-      // Grip hangs down from the barrel into the fist.
+      // Grip in the fist.
       add(
-        MeshBuilder.CreateBox(`${node.name}_grip`, { width: 0.14, height: 0.07, depth: 0.05 }, scene),
+        MeshBuilder.CreateBox(`${node.name}_grip`, { width: 0.06, height: 0.13, depth: 0.05 }, scene),
         wood,
-        -up * 0.02,
         0,
+        -0.01,
         0,
       );
+      this.gunNodes[hand] = node;
     } else {
       add(
         MeshBuilder.CreateBox(`${node.name}_blade`, { width: 0.06, height: 0.9, depth: 0.03 }, scene),
@@ -364,8 +430,43 @@ export class KayKitFighterView implements FighterViewLike {
     this.flinchT = 0.3;
   }
 
+  /**
+   * Point each gun along the fighter's facing, pitched by gunPitch: low ready at rest, level while firing. Done
+   * after the animation pass, in world space, so it is right in either hand and in any clip.
+   */
+  private aimGuns(): void {
+    for (const h of [0, 1] as const) {
+      const node = this.gunNodes[h];
+      const slot = this.handslots[h];
+      if (!node || !slot) continue;
+      const pitch = this.gunPitch[h];
+      const fwd = new Vector3(Math.sin(this.face), 0, Math.cos(this.face));
+      const right = new Vector3(Math.cos(this.face), 0, -Math.sin(this.face));
+      const barrel = fwd.scale(Math.cos(pitch)).add(Vector3.Up().scale(Math.sin(pitch)));
+      const up = Vector3.Up()
+        .scale(Math.cos(pitch))
+        .subtract(fwd.scale(Math.sin(pitch)));
+      // Row-vector convention: M_local = R_world * R_parent^-1.
+      const world = Matrix.Identity();
+      Matrix.FromXYZAxesToRef(barrel, up, right.scale(-1), world);
+      slot.computeWorldMatrix(true);
+      const parent = slot.getWorldMatrix().getRotationMatrix();
+      const local = world.multiply(parent.invert());
+      node.rotationQuaternion = Quaternion.FromRotationMatrix(local);
+    }
+  }
+
   update(dt: number, f: Fighter, pose: Pose): void {
     this.bigHead = !!f.loadout.blessings?.includes("bigHead");
+    this.face = pose.face;
+    // Gun raise: from low ready to level over the first 70% of this hand's gun wind-up.
+    for (const h of [0, 1] as const) {
+      const act = f.action;
+      const mine = !!act && (act.hand === h || ITEMS[act.item].twoHanded) && GUNS.has(act.item);
+      const target =
+        act && mine ? GUN_REST_PITCH * Math.max(0, 1 - act.t / Math.max(0.01, act.windup * 0.7)) : GUN_REST_PITCH;
+      this.gunPitch[h] += (target - this.gunPitch[h]) * Math.min(1, dt * 14);
+    }
     (this as { fighter: Fighter }).fighter = f;
     this.time += dt;
     this.syncItems(f);
@@ -442,6 +543,14 @@ export class KayKitFighterView implements FighterViewLike {
                   ? "1H_Melee_Attack_Chop"
                   : "1H_Melee_Attack_Slice_Horizontal";
         this.scrub(clip, p);
+      } else if (item.category === "contraption") {
+        // Guns: shoulder the weapon over the wind-up (the barrel rises in aimGuns), then fire.
+        // KayKit only animates one-handed aiming with the right arm, so left-hand guns use the two-handed raise.
+        const pre = item.twoHanded || a.hand === 0 ? "2H_Ranged_" : "1H_Ranged_";
+        if (a.kind === "projectile") this.scrub("Throw", p);
+        else if (a.t < a.windup) this.play(`${pre}Aiming`, true);
+        else if (a.kind === "fan" || a.kind === "beam") this.play(`${pre}Shooting`, true, 1.6);
+        else this.scrub(`${pre}Shoot`, (a.t - a.windup) / Math.max(0.01, a.active + a.recovery));
       } else if (a.kind === "beam") {
         if (a.t < a.windup) this.scrub("Spellcast_Raise", a.t / a.windup);
         else this.play("Spellcasting", true);
@@ -470,8 +579,9 @@ export class KayKitFighterView implements FighterViewLike {
       else if (locked && fwd < -0.5) clip = "Walking_Backwards";
       this.play(clip, true, Math.max(0.6, Math.min(1.4, speed / 4.5)));
     } else {
-      const two = handItem(f, 0)?.twoHanded || handItem(f, 1)?.twoHanded;
-      this.play(two ? "2H_Melee_Idle" : this.flinchT > 0 ? "Hit_A" : "Idle", true);
+      // Two-handed melee weapons use the 2H stance; two-handed guns are held at low ready from a normal idle.
+      const two2h = [handItem(f, 0), handItem(f, 1)].some((it) => it?.twoHanded && it.category !== "contraption");
+      this.play(two2h ? "2H_Melee_Idle" : this.flinchT > 0 ? "Hit_A" : "Idle", true);
     }
     if (this.flinchT > 0) this.flinchT -= dt;
 

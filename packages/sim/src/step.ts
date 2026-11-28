@@ -33,7 +33,16 @@ import { updateHorde } from "./horde.js";
 import { BTN, type InputFrame, NEUTRAL_INPUT, yawToRad } from "./input.js";
 import { angleTo, distSqPointSegment, q, rayCircle, turnToward, wrapAngle } from "./math.js";
 import { rand } from "./rng.js";
-import type { ActionState, AmmoState, Fighter, FighterLoadout, Hand, SimConfig, SimState } from "./types.js";
+import type {
+  ActionState,
+  AmmoState,
+  Fighter,
+  FighterLoadout,
+  Hand,
+  Projectile,
+  SimConfig,
+  SimState,
+} from "./types.js";
 
 const BEAM_PULSE = 0.25;
 const BUFFER_TTL = 0.35;
@@ -449,6 +458,14 @@ function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): b
     shots,
     channeling: true,
   };
+  // Bombs and flamethrowers spend their charge when the action starts (guns spend per shot as they fire).
+  if (item.ammo && (act.kind === "projectile" || act.kind === "beam")) {
+    const ammo = f.ammo[item.id];
+    if (ammo) {
+      ammo.mag--;
+      if (ammo.mag <= 0) startReload(state, f, item.id);
+    }
+  }
   state.events.push({ type: "swing", fighter: f.id, hand, heavy, item: item.id });
   return true;
 }
@@ -479,7 +496,8 @@ function updateAction(state: SimState, f: Fighter, dt: number): void {
       if (a.t > ws && prevT < ws + a.active) meleeSweep(state, f, a, def.reach, def.damage, def.poise, prevT);
       break;
     case "projectile":
-      if (prevT < ws && a.t >= ws) fireBolt(state, f, a, def.damage, def.poise, def.speed, def.range, def.radius);
+      if (prevT < ws && a.t >= ws)
+        fireBolt(state, f, a, def.damage, def.poise, def.speed, def.range, def.radius, def.aoe);
       break;
     case "hitscan":
       if (prevT < ws && a.t >= ws) fireShot(state, f, a, def.damage, def.poise, def.range, 0);
@@ -561,6 +579,7 @@ function fireBolt(
   speed: number,
   range: number,
   radius: number,
+  aoe?: number,
 ): void {
   const angles = a.meta === "twin" ? [-SORCERY.twinSpread, SORCERY.twinSpread] : [0];
   for (const off of angles) {
@@ -579,6 +598,7 @@ function fireBolt(
       poise,
       dmgMul: a.dmgMul,
       ...(spellSchool(f, a) ? { school: spellSchool(f, a) } : {}),
+      ...(aoe ? { aoe } : {}),
     });
   }
 }
@@ -697,6 +717,7 @@ function beamPulse(state: SimState, f: Fighter, a: ActionState, damage: number, 
       fromX: f.x,
       fromZ: f.z,
       ...(school ? { school } : {}),
+      ...(ITEMS[a.item].burnOnHit ? { burn: ITEMS[a.item].burnOnHit } : {}),
     });
   }
 }
@@ -890,6 +911,11 @@ function updateProjectiles(state: SimState, dt: number): void {
       if (!owner || !isFoe(owner, t)) continue;
       const r = t.radius + p.radius;
       if (distSqPointSegment(t.x, t.z, p.x, p.z, nx, nz) <= r * r) {
+        if (p.aoe) {
+          explode(state, owner, p, nx, nz);
+          consumed = true;
+          break;
+        }
         const res = applyHit(state, owner, t, {
           damage: p.damage,
           poise: p.poise,
@@ -906,9 +932,22 @@ function updateProjectiles(state: SimState, dt: number): void {
     p.traveled += Math.hypot(nx - p.x, nz - p.z);
     p.x = nx;
     p.z = nz;
-    if (!consumed && p.traveled < p.range && Math.hypot(p.x, p.z) < ARENA_RADIUS) keep.push(p);
+    const alive = !consumed && p.traveled < p.range && Math.hypot(p.x, p.z) < ARENA_RADIUS;
+    if (alive) keep.push(p);
+    else if (!consumed && p.aoe && owner) explode(state, owner, p, p.x, p.z); // bombs go off where they land
   }
   state.projectiles = keep;
+}
+
+/** A bomb goes off: every foe inside the blast radius takes the hit, from the blast's center. */
+function explode(state: SimState, owner: Fighter, p: Projectile, x: number, z: number): void {
+  const radius = p.aoe ?? 0;
+  state.events.push({ type: "explode", fighter: owner.id, x: q(x), z: q(z), radius });
+  for (const t of state.fighters) {
+    if (!isFoe(owner, t) || t.hp <= 0) continue;
+    if (Math.hypot(t.x - x, t.z - z) > radius + t.radius) continue;
+    applyHit(state, owner, t, { damage: p.damage, poise: p.poise, dmgMul: p.dmgMul, melee: false, fromX: x, fromZ: z });
+  }
 }
 
 // ---------------------------------------------------------------- match rules (PRD §6.2)

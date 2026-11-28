@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in EdgeWrath broke, looked wrong or felt unfair.
+title: "[Bug] "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The in-game **Report a bug** button fills in your version and setup for you.
+        A bot reads every new report against the [field guide](https://edgewrath.kyletaylor.dev/docs/) and posts a short summary.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the problem in a sentence or two.
+      placeholder: My axe pointed backwards in the right hand.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. New character, Barbarian
+        2. Put an axe in the right hand
+        3. Start Training
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: false
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Menus
+        - Training
+        - Duel vs AI
+        - Online duel
+        - Horde
+        - Not sure
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Game version
+      description: Shown at the bottom right of the menus.
+      placeholder: v0.8.0 · abc1234
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Setup
+      description: Browser, device and controller. Filled in automatically from the game.
+      render: text
+    validations:
+      required: false

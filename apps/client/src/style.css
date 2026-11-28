@@ -1025,3 +1025,26 @@ kbd {
 .blessing-pick .bcard:focus-visible {
   border-color: rgba(242, 193, 78, 0.6) !important;
 }
+
+/* ---------- bug report button (in the speaker control's row) ---------- */
+#sound #bug {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(18, 17, 15, 0.8);
+  color: var(--ink-2);
+  font-size: 17px;
+  cursor: pointer;
+}
+#sound #bug:hover,
+#sound #bug:focus-visible {
+  color: var(--ink);
+  border-color: var(--line-2);
+}
+#build {
+  right: 104px !important;
+}

@@ -43,7 +43,7 @@ export class LocalHorde implements GameMode {
     });
     const projectiles = b.projectiles.map((p) => {
       const old = a.projectiles.find((o) => o.id === p.id);
-      return old ? { id: p.id, x: old.x + (p.x - old.x) * alpha, z: old.z + (p.z - old.z) * alpha } : p;
+      return old ? { ...p, x: old.x + (p.x - old.x) * alpha, z: old.z + (p.z - old.z) * alpha } : p;
     });
     return { localId: 0, fighters: b.fighters, poses, projectiles, match: b.match, horde: b.horde, tick: b.tick };
   }

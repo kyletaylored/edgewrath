@@ -343,9 +343,16 @@ export class FighterView {
         this.telegraphMats.push(orbMat);
         break;
       }
+      case "bomb": {
+        const pot = add(MeshBuilder.CreateSphere(`${n}pot`, { diameter: 0.24, segments: 6 }, scene), wood);
+        pot.position.set(0, 0.04, 0.1);
+        break;
+      }
+      case "repeater":
+      case "flamethrower":
       case "blunderbuss":
       case "arquebus": {
-        const long = id === "arquebus";
+        const long = id === "arquebus" || id === "repeater";
         const len = long ? 1.1 : 0.65;
         const dark = this.mat(`${n}dark`, new Color3(0.15, 0.15, 0.17), 0.5);
         const barrel = add(

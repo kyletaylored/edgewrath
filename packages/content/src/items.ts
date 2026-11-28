@@ -8,6 +8,9 @@ export type PlayerItemId =
   | "pistol"
   | "blunderbuss"
   | "arquebus"
+  | "repeater"
+  | "flamethrower"
+  | "bomb"
   | "dagger"
   | "lute";
 /** Horde-only weapons (never sold, never equippable by players). */
@@ -43,6 +46,8 @@ export interface ProjectileAction extends Timed {
   speed: number;
   range: number;
   radius: number;
+  /** Explodes on impact or at the end of its flight, hitting every foe within this radius (m). */
+  aoe?: number;
 }
 
 export interface BeamAction extends Timed {
@@ -96,6 +101,8 @@ export interface ItemDef {
   /** Shields use shield block values; everything else uses weapon block values. */
   blocksAsShield: boolean;
   ammo?: { magazine: number; perRound: number; reload: number };
+  /** Every hit from this item sets the target burning (the flamethrower). */
+  burnOnHit?: { damage: number; duration: number };
   enemyOnly?: boolean;
 }
 
@@ -238,6 +245,92 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     ammo: { magazine: 1, perRound: 6, reload: 2.8 },
     tap: { kind: "hitscan", damage: 20, poise: 26, range: 40, windup: 0.6, recovery: 0.4, stamina: 12 },
     hold: { kind: "hitscan", damage: 34, poise: 45, range: 45, windup: 1.1, recovery: 0.5, stamina: 22 },
+  },
+
+  repeater: {
+    id: "repeater",
+    name: "The Hand Crank",
+    flavor: "A Contraption with six barrels and one handle. Turn the handle. Keep turning. Apologize later.",
+    category: "contraption",
+    twoHanded: true,
+    blocksAsShield: false,
+    ammo: { magazine: 12, perRound: 36, reload: 3 },
+    tap: { kind: "hitscan", damage: 6, poise: 5, range: 28, windup: 0.42, recovery: 0.15, stamina: 5 },
+    hold: {
+      kind: "fan",
+      damage: 5,
+      poise: 4,
+      range: 26,
+      windup: 0.55,
+      duration: 1.6,
+      spread: (6 * Math.PI) / 180,
+      recovery: 0.5,
+      stamina: 20,
+    },
+  },
+  flamethrower: {
+    id: "flamethrower",
+    name: "The Bad Idea",
+    flavor: "A Contraption that turns lamp oil into a lifestyle. Short range, long regrets, everything on fire.",
+    category: "contraption",
+    twoHanded: true,
+    blocksAsShield: false,
+    ammo: { magazine: 1, perRound: 4, reload: 3 },
+    burnOnHit: { damage: 4, duration: 2 },
+    tap: {
+      kind: "beam",
+      dps: 14,
+      poisePerSec: 8,
+      range: 5.5,
+      windup: 0.45,
+      maxChannel: 0.6,
+      recovery: 0.4,
+      stamina: 12,
+    },
+    hold: {
+      kind: "beam",
+      dps: 18,
+      poisePerSec: 10,
+      range: 6.5,
+      windup: 0.55,
+      maxChannel: 2,
+      recovery: 0.6,
+      stamina: 24,
+    },
+  },
+  bomb: {
+    id: "bomb",
+    name: "Boom Pot",
+    flavor:
+      "A clay pot, a fuse and a confident attitude. Thrown in an arc; explodes on whoever is nearby, including you if you're careless.",
+    category: "contraption",
+    twoHanded: false,
+    blocksAsShield: false,
+    ammo: { magazine: 1, perRound: 4, reload: 1.6 },
+    tap: {
+      kind: "projectile",
+      damage: 16,
+      poise: 28,
+      speed: 13,
+      range: 12,
+      radius: 0.3,
+      aoe: 2.2,
+      windup: 0.5,
+      recovery: 0.4,
+      stamina: 14,
+    },
+    hold: {
+      kind: "projectile",
+      damage: 22,
+      poise: 40,
+      speed: 11,
+      range: 15,
+      radius: 0.3,
+      aoe: 3,
+      windup: 0.85,
+      recovery: 0.5,
+      stamina: 22,
+    },
   },
 
   dagger: {

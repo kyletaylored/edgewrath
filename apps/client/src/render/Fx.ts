@@ -37,6 +37,8 @@ export class Fx {
   private beams = new Map<number, Mesh>();
   private beamMat: StandardMaterial;
   private schoolBolt = new Map<SpellSchool, StandardMaterial>();
+  private bombMat: StandardMaterial;
+  private fireMat: StandardMaterial;
   private schoolBeam = new Map<SpellSchool, StandardMaterial>();
 
   constructor(private scene: Scene) {
@@ -47,6 +49,8 @@ export class Fx {
     this.parryMat = emissive(scene, "parryMat", new Color3(0.6, 0.9, 1), 0.7);
     this.blockMat = emissive(scene, "blockMat", new Color3(0.8, 0.8, 0.8), 0.8);
     this.beamMat = emissive(scene, "beamMat", new Color3(0.55, 0.75, 1), 0.75);
+    this.bombMat = emissive(scene, "bombMat", new Color3(0.35, 0.22, 0.12));
+    this.fireMat = emissive(scene, "fireMat", new Color3(1, 0.5, 0.12), 0.8);
     for (const s of Object.values(SPELL_SCHOOLS)) {
       const c = Color3.FromHexString(s.color);
       this.schoolBolt.set(s.id, emissive(scene, `bolt_${s.id}`, c));
@@ -55,23 +59,28 @@ export class Fx {
   }
 
   /** Bolts fly at chest height on the KayKit proportions (their hands sit ~0.5 m up, heads ~1.4 m). */
-  syncProjectiles(list: ReadonlyArray<Pick<Projectile, "id" | "x" | "z" | "school">>): void {
+  syncProjectiles(
+    list: ReadonlyArray<Pick<Projectile, "id" | "x" | "z" | "school" | "aoe" | "traveled" | "range">>,
+  ): void {
     const seen = new Set<number>();
     for (const p of list) {
       seen.add(p.id);
       let m = this.bolts.get(p.id);
       if (!m) {
-        m = MeshBuilder.CreateSphere(`bolt${p.id}`, { diameter: 0.32, segments: 4 }, this.scene);
-        m.material = (p.school && this.schoolBolt.get(p.school)) || this.boltMat;
+        m = MeshBuilder.CreateSphere(`bolt${p.id}`, { diameter: p.aoe ? 0.26 : 0.32, segments: 6 }, this.scene);
+        m.material = p.aoe ? this.bombMat : (p.school && this.schoolBolt.get(p.school)) || this.boltMat;
         m.isPickable = false;
         this.bolts.set(p.id, m);
       }
-      m.position.set(p.x, CHEST, p.z);
+      // Bombs fly in an arc that peaks mid-flight; bolts fly flat.
+      const arc = p.aoe ? Math.sin(Math.min(1, p.traveled / Math.max(1, p.range)) * Math.PI) * 2.2 : 0;
+      m.position.set(p.x, CHEST + arc, p.z);
       m.rotation.y += 0.3;
     }
     for (const [id, m] of this.bolts) {
       if (!seen.has(id)) {
-        this.burst(m.position.clone(), (m.material as StandardMaterial) ?? this.boltMat, 5, 0.25);
+        if (m.material !== this.bombMat)
+          this.burst(m.position.clone(), (m.material as StandardMaterial) ?? this.boltMat, 5, 0.25);
         m.dispose();
         this.bolts.delete(id);
       }
@@ -99,7 +108,8 @@ export class Fx {
         this.beams.set(f.id, m);
       }
       const school = f.loadout.cls === "sorcerer" ? (f.loadout.school ?? "arcane") : null;
-      m.material = (school && this.schoolBeam.get(school)) || this.beamMat;
+      // A flamethrower's stream is fire; a Sorcerer's beam takes their school's color.
+      m.material = ITEMS[a.item].burnOnHit ? this.fireMat : (school && this.schoolBeam.get(school)) || this.beamMat;
       const def = ITEMS[a.item].hold;
       const range = def.kind === "beam" ? def.range : 25;
       const dx = Math.sin(pose.face);
@@ -127,6 +137,23 @@ export class Fx {
 
   onEvent(e: SimEvent): void {
     switch (e.type) {
+      case "explode": {
+        // Bomb blast: a flash ball the size of the blast radius, a ground ring and debris.
+        const ball = MeshBuilder.CreateSphere("blast", { diameter: 1, segments: 8 }, this.scene);
+        ball.material = this.fireMat;
+        ball.position.set(e.x, 0.6, e.z);
+        this.transients.push({ mesh: ball, life: 0.35, max: 0.35, grow: e.radius * 5 });
+        const ring = MeshBuilder.CreateTorus(
+          "blastRing",
+          { diameter: 1, thickness: 0.12, tessellation: 24 },
+          this.scene,
+        );
+        ring.material = this.critMat;
+        ring.position.set(e.x, 0.1, e.z);
+        this.transients.push({ mesh: ring, life: 0.45, max: 0.45, grow: e.radius * 4.5 });
+        this.burst(new Vector3(e.x, 0.7, e.z), this.sparkMat, 14, 0.5);
+        break;
+      }
       case "fire": {
         const len = Math.hypot(e.tx - e.x, e.tz - e.z);
         const m = MeshBuilder.CreateBox("tracer", { width: 0.04, height: 0.04, depth: 1 }, this.scene);

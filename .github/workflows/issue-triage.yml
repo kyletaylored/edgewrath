@@ -1,0 +1,46 @@
+# Summarize and label new issues against the field guide (llms-full.txt) with Claude.
+# Setup: add an ANTHROPIC_API_KEY repository secret (Settings → Secrets and variables → Actions).
+# Optional: a DOCS_URL repository variable to read the guide from somewhere other than production.
+name: Issue triage
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: triage-${{ github.event.issue.number }}
+
+jobs:
+  triage:
+    # Skip bot-opened issues and run only where the secret exists (forks have none).
+    if: github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/triage
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the Anthropic SDK
+        working-directory: scripts/triage
+        run: npm ci --no-audit --no-fund
+      - name: Triage
+        working-directory: scripts/triage
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          # Issue text goes through env, never interpolated into the script, so it can't inject shell commands.
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          DOCS_URL: ${{ vars.DOCS_URL || 'https://edgewrath.kyletaylor.dev/llms-full.txt' }}
+          TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || 'claude-haiku-4-5' }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "No ANTHROPIC_API_KEY secret; skipping triage."; exit 0; fi
+          node triage.ts

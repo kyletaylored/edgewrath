@@ -342,7 +342,7 @@ export class NetGame implements GameMode {
 
     const projectiles = b.state.projectiles.map((p) => {
       const old = a.state.projectiles.find((o) => o.id === p.id);
-      return old ? { id: p.id, x: old.x + (p.x - old.x) * t, z: old.z + (p.z - old.z) * t } : p;
+      return old ? { ...p, x: old.x + (p.x - old.x) * t, z: old.z + (p.z - old.z) * t } : p;
     });
 
     const match = { ...latest.state.match };
