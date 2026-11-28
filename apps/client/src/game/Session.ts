@@ -480,17 +480,17 @@ export class Session {
     const localId = frame.localId;
     if (m.phase === "countdown")
       this.hud.announce(m.round === 1 ? "Round 1. Try not to die." : `Round ${m.round}`, 2.2);
-    if (m.phase === "fighting") this.hud.announce("FIGHT!", 0.9);
+    if (m.phase === "fighting") this.hud.announce("Fight", 0.9);
     if (m.phase === "roundEnd") {
       const w = m.roundWinner;
       const line = ROUND_WIN_LINES[m.round % ROUND_WIN_LINES.length] ?? "";
-      this.hud.announce(w === 2 ? "Draw. Everyone loses." : w === localId ? `Round won! ${line}` : "Round lost.", 2.5);
+      this.hud.announce(w === 2 ? "Draw. Everyone loses." : w === localId ? `Round won. ${line}` : "Round lost.", 2.5);
     }
     if (m.phase === "matchEnd" && !this.matchEndFired) {
       this.matchEndFired = true;
       const winner = m.matchWinner;
       const cls = frame.fighters[winner]?.loadout.cls;
-      this.hud.announce(winner === localId ? "VICTORY" : `DEFEAT — the ${cls ? CLASSES[cls].name : "foe"} wins`, 3);
+      this.hud.announce(winner === localId ? "Victory" : `Defeat. The ${cls ? CLASSES[cls].name : "foe"} wins`, 3);
       window.setTimeout(() => this.callbacks.onMatchEnd(winner, localId), 1500);
     }
   }
@@ -534,37 +534,37 @@ export class Session {
         const pos = p ? this.project(p.x, 2.7, p.z) : null;
         const text =
           e.type === "onBeat"
-            ? `♪ On beat! (${e.insp})`
+            ? `On beat · ${e.insp}`
             : e.type === "mockery"
               ? e.interrupted
-                ? "MOCKED — INTERRUPTED!"
-                : "Mocked!"
+                ? "Mocked, interrupted"
+                : "Mocked"
               : e.type === "anthem"
-                ? "♫ ANTHEM! ♫"
+                ? "Anthem"
                 : e.type === "smite"
-                  ? `SMITE +${e.damage}`
+                  ? `Smite +${e.damage}`
                   : e.type === "layOnHands"
                     ? `+${Math.round(e.amount)} HP (Lay on Hands)`
                     : e.type === "sneak"
-                      ? "Sneak attack!"
-                      : "Poof!";
+                      ? "Sneak attack"
+                      : "Poof";
         if (pos) this.popups.text(pos.x, pos.y, text, e.type === "layOnHands" ? "heal" : "rage");
         break;
       }
       case "waveStart": {
         const boss = e.boss ? ENEMIES[e.boss].name : null;
-        this.hud.announce(boss ? `Wave ${e.wave} — ${boss}!` : `Wave ${e.wave}`, 2);
+        this.hud.announce(boss ? `Wave ${e.wave}: ${boss}` : `Wave ${e.wave}`, 2);
         if (e.boss) this.rig.addShake(0.25);
         break;
       }
       case "waveCleared":
-        this.hud.announce(`Wave ${e.wave} cleared!`, 1.6);
+        this.hud.announce(`Wave ${e.wave} cleared`, 1.6);
         break;
       case "blessing":
         this.hud.announce(`Blessed: ${BLESSINGS[e.id].name}`, 1.6);
         break;
       case "drop":
-        this.hud.announce(`+${e.count} ${e.material === "dragonscale" ? "Dragonscale" : e.material}!`, 2.2);
+        this.hud.announce(`+${e.count} ${e.material === "dragonscale" ? "Dragonscale" : e.material}`, 2.2);
         break;
       case "heal": {
         const p = this.poseOf(frame, e.fighter);
@@ -590,16 +590,16 @@ export class Session {
         const pos = p ? this.project(p.x, 2.5, p.z) : null;
         const text =
           e.type === "guardBreak"
-            ? "GUARD BROKEN"
+            ? "Guard broken"
             : e.type === "evade"
-              ? "Dodged!"
+              ? "Dodged"
               : e.type === "rage"
-                ? "RAAAGH!"
+                ? "Raaagh"
                 : e.type === "reload"
                   ? "Reloading…"
                   : e.meta === "none"
                     ? "Metamagic off"
-                    : `${e.meta.toUpperCase()} armed`;
+                    : `${e.meta.charAt(0).toUpperCase()}${e.meta.slice(1)} armed`;
         if (pos && (e.type !== "metamagic" || id === frame.localId)) this.popups.text(pos.x, pos.y, text, e.type);
         break;
       }

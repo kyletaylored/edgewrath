@@ -33,18 +33,23 @@ import {
   resolveGear,
 } from "../../profile/roster.js";
 import { showDialog } from "../dialog.js";
+import { icon } from "../icons.js";
 import { FocusNav } from "../nav.js";
 import {
   ARMOR_ICON,
   armorCardHtml,
+  art,
   baseLoadout,
   baseStatsHtml,
+  EMPTY_HAND,
   esc,
+  gold,
   ITEM_ICON,
   itemCardHtml,
   itemName,
   itemProficient,
   pips,
+  score,
   TINTS,
   tierLabel,
 } from "./common.js";
@@ -80,14 +85,14 @@ const MODES: { id: ModeId; title: string; tag: string; text: string; bullets: st
   },
   {
     id: "training",
-    title: "Training Grounds",
+    title: "Training grounds",
     tag: "Offline · No timer",
     text: "A patient dummy that mostly stands there and occasionally blocks. Learn your gear, practice parries.",
     bullets: ["No round timer, no pressure", "The dummy blocks now and then", "Perfect for testing combos"],
   },
   {
     id: "room",
-    title: "Online Duel",
+    title: "Online duel",
     tag: "Online · Room code",
     text: "Share a room code with a friend and fight through the authoritative server. Same code, same arena.",
     bullets: [
@@ -98,7 +103,7 @@ const MODES: { id: ModeId; title: string; tag: string; text: string; bullets: st
   },
   {
     id: "quick",
-    title: "Quick Match",
+    title: "Quick match",
     tag: "Online · Matchmaker",
     text: "Toss yourself into the queue and get paired with the next brave (or bored) soul.",
     bullets: ["First-come, first-served pairing", "Room placed near both players", "Casual: gear counts fully"],
@@ -166,6 +171,7 @@ const SMITH = {
   ],
 };
 const MYTHIC_LABEL = `<span class="tier t4">Dragonscale</span>`;
+const tierLabelText = (t: number) => TIERS[t] ?? "Iron";
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 type Slot = { kind: "armor" } | { kind: "hand"; set: number; hand: 0 | 1 };
@@ -258,6 +264,16 @@ export class Flow {
     window.setTimeout(() => t.remove(), 2600);
   }
 
+  /** Character-sheet nameplate under the 3D fighter: name, class and trait, with level and record as score boxes. */
+  private plate(c: CharacterView): void {
+    const signedIn = this.roster.mode === "account";
+    const el = document.createElement("div");
+    el.className = "stage-plate";
+    el.innerHTML = `<div class="nameplate"><h3>${esc(c.name)}</h3><p>${CLASSES[c.cls].name}${c.trait ? ` · ${esc(TRAITS[c.trait].name)}` : ""}</p></div>
+      <div class="plate-scores">${signedIn ? score(c.level, "Level") : ""}${score(c.wins, "Wins")}${score(c.losses, "Losses")}</div>`;
+    this.root.appendChild(el);
+  }
+
   // ------------------------------------------------------------ account chip
 
   private accountChip(): string {
@@ -270,7 +286,7 @@ export class Flow {
       const dev = a.config.devLogin
         ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
         : "";
-      return `<div class="acct">${avatar}<div><b>${esc(a.me.account.name)}</b><small>🪙 ${a.me.wallet.gold} gold${guest ? " · guest, no sign-in" : ""}</small></div>${
+      return `<div class="acct">${avatar}<div class="who"><b>${esc(a.me.account.name)}</b><small>${guest ? "Guest account · no sign-in" : "Signed in"}</small></div>${score(a.me.wallet.gold, "Gold")}${
         guest
           ? `<button id="ac-forget" class="mini" title="Your guest account lives in this browser's cookie">Forget guest</button>${dev}`
           : `<button id="ac-out" class="mini">Sign out</button>`
@@ -342,7 +358,7 @@ export class Flow {
         <p class="tagline">Roll initiative. Then roll everything else.</p>
         <p class="press">Press any key or button</p>
       </div>
-      <footer>Prototype · M1–M3 · Made with open-source everything</footer>`,
+      <footer>Prototype · made with open-source everything</footer>`,
     );
     let done = false;
     const go = () => {
@@ -407,11 +423,11 @@ export class Flow {
               ? `<button id="mm-continue" class="big primary"><span>Continue</span><small>${esc(last.name)} · ${CLASSES[last.cls].name}${signedIn ? ` · Lv ${last.level}` : ""}</small></button>`
               : ""
           }
-          <button id="mm-new" class="big ${last ? "" : "primary"}" ${count >= MAX_SLOTS ? "disabled" : ""}><span>New Character</span><small>${count >= MAX_SLOTS ? "All 5 slots are full" : "Create a fighter from scratch"}</small></button>
-          <button id="mm-load" class="big" ${count === 0 ? "disabled" : ""}><span>Load Character</span><small>${count} / ${MAX_SLOTS} slots used${signedIn ? " · saved to your account" : " · saved in this browser"}</small></button>
-          <button id="mm-shop" class="big" ${signedIn ? "" : "disabled"}><span>Shop & Stash</span><small>${signedIn ? `${this.deps.account.me?.wallet.gold ?? 0} gold to spend` : "Sign in to buy and sell gear"}</small></button>
+          <button id="mm-new" class="big ${last ? "" : "primary"}" ${count >= MAX_SLOTS ? "disabled" : ""}><span>New character</span><small>${count >= MAX_SLOTS ? "All 5 slots are full" : "Create a fighter from scratch"}</small></button>
+          <button id="mm-load" class="big" ${count === 0 ? "disabled" : ""}><span>Load a character</span><small>${count} / ${MAX_SLOTS} slots used${signedIn ? " · saved to your account" : " · saved in this browser"}</small></button>
+          <button id="mm-shop" class="big" ${signedIn ? "" : "disabled"}><span>Shop and stash</span><small>${signedIn ? `${this.deps.account.me?.wallet.gold ?? 0} gold to spend` : "Sign in to buy and sell gear"}</small></button>
           <button id="mm-smith" class="big" ${signedIn ? "" : "disabled"}><span>Blacksmith</span><small>${signedIn ? "Forge mythic gear from boss drops" : "Sign in to craft"}</small></button>
-          <button id="mm-controls" class="big"><span>Controls</span><small>Mouse/keyboard & gamepad</small></button>
+          <button id="mm-controls" class="big"><span>Controls</span><small>Mouse and keyboard, gamepad</small></button>
         </nav>
       </div>
       <p class="tip">${esc(tip)}</p>`,
@@ -467,16 +483,16 @@ export class Flow {
     this.mount(
       "load panel-left",
       `<section class="panel">
-        <header><h2>Load Character</h2><p>${list.length} of ${MAX_SLOTS} slots · ${signedIn ? "account" : "this browser"}</p></header>
+        <header><h2>Load a character</h2><p>${list.length} of ${MAX_SLOTS} slots · ${signedIn ? "account" : "this browser"}</p></header>
         <div class="slots">
           ${slots
             .map((p, i) =>
               p
                 ? `<button class="slot ${p.id === sel.id ? "selected" : ""}" data-id="${p.id}">
-                    <span class="cls ${p.cls}" style="box-shadow: inset 0 -4px 0 ${TINTS[p.tint] ?? TINTS[0]}">${CLASSES[p.cls].name[0]}</span>
+                    <span class="cls ${p.cls}" style="--tint: ${TINTS[p.tint] ?? TINTS[0]}">${CLASSES[p.cls].name[0]}</span>
                     <span class="who"><b>${esc(p.name)}</b><small>${CLASSES[p.cls].name}${signedIn ? ` · Lv ${p.level}` : ""}${p.trait ? ` · ${TRAITS[p.trait].name}` : ""} · ${p.wins}W ${p.losses}L</small></span>
                   </button>`
-                : `<button class="slot empty" data-new="${i}"><span class="cls">+</span><span class="who"><b>Empty slot</b><small>Create a new character</small></span></button>`,
+                : `<button class="slot empty" data-new="${i}"><span class="cls">${icon("plus")}</span><span class="who"><b>Empty slot</b><small>Create a new character</small></span></button>`,
             )
             .join("")}
         </div>
@@ -513,6 +529,7 @@ export class Flow {
       el.dataset.armed = "1";
       el.textContent = `Really delete ${sel.name.split(" ")[0]}?`;
     });
+    this.plate(sel);
     this.nav?.focusFirst(`.slot[data-id="${sel.id}"]`);
   }
 
@@ -539,7 +556,7 @@ export class Flow {
           <p class="desc">${esc(lore.description)}</p>
           <div class="cols">
             <div>
-              <h4>Base stats <small>(with trait & armor)</small></h4>
+              <h4>Base stats <small>With trait and armor</small></h4>
               ${baseStatsHtml(baseLoadout(st.cls, st.armor, st.trait))}
             </div>
             <div>
@@ -569,7 +586,7 @@ export class Flow {
     this.mount(
       "create panel-left",
       `<section class="panel wide">
-        <header><span class="step">Step 1 of 2</span><h2>Create Your Fighter</h2></header>
+        <header><span class="step">Step 1 of 2</span><h2>Create your fighter</h2></header>
         <div class="class-row">
           ${CLASS_IDS.map(
             (id) =>
@@ -577,14 +594,14 @@ export class Flow {
           ).join("")}
         </div>
         <div class="class-detail"></div>
-        <h4>Trait <small>— one perk, one flaw, permanent</small></h4>
+        <h4>Trait <small>One perk, one flaw, permanent</small></h4>
         <div class="trait-grid">${TRAIT_IDS.map(
           (t) =>
             `<button class="trait" data-trait="${t}"><b>${TRAITS[t].name}</b><span class="good">${esc(TRAITS[t].perk)}</span><span class="bad">${esc(TRAITS[t].flaw)}</span></button>`,
         ).join("")}</div>
         <div class="cr-row">
-          <div><h4>Starting armor <small>(free Iron set${signedIn ? " in your stash" : ""})</small></h4>
-            <div class="chip-row">${ARMOR_CHOICES.map((a) => `<button class="chip" data-armor="${a}">${ARMOR_ICON[a]} ${a}</button>`).join("")}</div></div>
+          <div><h4>Starting armor <small>Free Iron set${signedIn ? " in your stash" : ""}</small></h4>
+            <div class="chip-row">${ARMOR_CHOICES.map((a) => `<button class="chip" data-armor="${a}">${ARMOR_ICON[a]}<span>${a}</span></button>`).join("")}</div></div>
           <div><h4>Colors</h4><div class="swatches">${TINTS.map(
             (c, i) =>
               `<button class="swatch" data-tint="${i}" style="background:${c}" aria-label="Color ${i + 1}"></button>`,
@@ -592,11 +609,11 @@ export class Flow {
         </div>
         <label class="name-row">Name
           <span><input id="cr-name" type="text" maxlength="32" value="${esc(st.name)}" spellcheck="false" />
-          <button id="cr-dice" title="Random name" aria-label="Random name">🎲</button></span>
+          <button id="cr-dice" title="Random name" aria-label="Random name">${icon("dice")}</button></span>
         </label>
         <div class="actions">
           <button id="cr-back">Back</button>
-          <button id="cr-next" class="primary">Next: Gear Up →</button>
+          <button id="cr-next" class="primary">Next: gear</button>
         </div>
       </section>`,
       { onBack: () => this.mainMenu() },
@@ -685,8 +702,8 @@ export class Flow {
 
     const label = (k: string | null) => {
       const e = entry(k);
-      if (e?.kind !== "item") return `<i>✋</i><span>Empty hand</span>`;
-      return `<i>${ITEM_ICON[e.base as ItemId]}</i><span>${tierLabel(e.tier)} ${esc(ITEMS[e.base as ItemId].name)}</span>`;
+      if (e?.kind !== "item") return `${art(EMPTY_HAND, "empty")}<span><b>Empty hand</b></span>`;
+      return `${art(ITEM_ICON[e.base as ItemId])}<span><b>${esc(ITEMS[e.base as ItemId].name)}</b></span>${tierLabel(e.tier)}`;
     };
 
     const card = (e: InvEntry) =>
@@ -702,7 +719,7 @@ export class Flow {
         (s.kind === "armor" || (slot.kind === "hand" && slot.hand === s.hand && slot.set === s.set));
       const handSlot = (hand: 0 | 1) =>
         `<button class="gslot ${isSel({ kind: "hand", set: setIndex, hand }) ? "selected" : ""} ${twoHanded(set[hand]) ? "two" : ""}" data-key="slot-${hand}" data-hand="${hand}">
-          <em>${hand === 0 ? "Left hand" : "Right hand"} · ${prompt(this.deps.input.device, hand === 0 ? "left" : "right")}</em>${label(set[hand] ?? null)}</button>`;
+          <em>${hand === 0 ? "Left hand" : "Right hand"} <kbd>${prompt(this.deps.input.device, hand === 0 ? "left" : "right")}</kbd></em>${label(set[hand] ?? null)}</button>`;
       const armorSel = slot.kind === "armor";
       const items = inv().filter((e) => e.kind === "item");
       const armors = inv().filter((e) => e.kind === "armor");
@@ -712,67 +729,68 @@ export class Flow {
           const prof = itemProficient(profile.cls, it);
           const worn = set[0] === e.key || set[1] === e.key;
           return `<button class="inv ${worn ? "worn" : ""}" data-key="${esc(e.key)}" data-item="${esc(e.key)}">
-            <i>${ITEM_ICON[e.base as ItemId]}</i><span>${tierLabel(e.tier)} ${esc(it.name)}<small>${it.twoHanded ? "Two-handed" : "One-handed"} · ${
+            ${art(ITEM_ICON[e.base as ItemId])}<span><b>${esc(it.name)}</b><small>${worn ? `<em class="good">Equipped</em> · ` : ""}${it.twoHanded ? "Two-handed" : "One-handed"} · ${
               it.category === "contraption" ? "classless" : prof ? "proficient" : "<em class=bad>not proficient</em>"
-            }</small></span></button>`;
+            }</small></span>${tierLabel(e.tier)}</button>`;
         })
         .join("");
       const armorAvail = CLASSES[profile.cls].proficientArmor;
       const invArmor =
-        `<button class="inv ${gear.armor === null ? "worn" : ""}" data-key="armor-none" data-armor=""><i>${ARMOR_ICON.none}</i><span>Birthday Suit<small>No armor</small></span></button>` +
+        `<button class="inv ${gear.armor === null ? "worn" : ""}" data-key="armor-none" data-armor="">${art(ARMOR_ICON.none)}<span><b>Birthday Suit</b><small>${gear.armor === null ? `<em class="good">Equipped</em> · ` : ""}No armor</small></span></button>` +
         armors
           .map(
             (
               e,
             ) => `<button class="inv ${gear.armor === e.key ? "worn" : ""}" data-key="${esc(e.key)}" data-armor="${esc(e.key)}">
-            <i>${ARMOR_ICON[e.base as ArmorChoice]}</i><span>${e.material === "dragonscale" ? MYTHIC_LABEL : tierLabel(e.tier)} ${cap(e.base)} armor<small>${
+            ${art(ARMOR_ICON[e.base as ArmorChoice])}<span><b>${cap(e.base)} armor</b><small>${gear.armor === e.key ? `<em class="good">Equipped</em> · ` : ""}${
               armorAvail.includes(e.base as ArmorChoice) ? "proficient" : "<em class=bad>not proficient</em>"
-            }</small></span></button>`,
+            }</small></span>${e.material === "dragonscale" ? MYTHIC_LABEL : tierLabel(e.tier)}</button>`,
           )
           .join("");
       const detailEntry = detailKey ? entry(detailKey) : undefined;
       const detail = detailEntry
         ? card(detailEntry)
-        : `<div class="itemcard muted"><h3>Pick a slot, then an item</h3><p class="flavor">Any item fits in either hand. Two-handers fill both. You get four quick-swap sets (${prompt(this.deps.input.device, "swap")} in combat).${signedIn ? " Need more gear? Visit the shop." : ""}</p></div>`;
+        : `<div class="itemcard muted"><h3>Pick a slot, then an item</h3><p class="flavor">Any item fits in either hand, and two-handers fill both. You get four quick-swap sets (${prompt(this.deps.input.device, "swap")} in combat).${signedIn ? " Need more gear? Visit the shop." : ""}</p></div>`;
       const armorEntry = entry(gear.armor);
       const loadout = this.loadoutOf(profile, gear);
 
       this.mount(
         "gear",
         `<section class="panel inv-panel">
-          <header>${isNew ? `<span class="step">Step 2 of 2</span>` : ""}<h2>${signedIn ? "Stash" : "Inventory"}</h2><p>${esc(profile.name)} · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level} · 🪙 ${this.deps.account.me?.wallet.gold ?? 0}` : ""}</p></header>
-          <h4>${armorSel ? "Armor — choose one" : "Hand items"}</h4>
-          <div class="inv-list">${armorSel ? invArmor : `${invItems}<button class="inv" data-key="item-none" data-item=""><i>✋</i><span>Empty hand<small>Unequip this slot</small></span></button>`}</div>
-          ${signedIn ? `<button id="gr-shop" class="linkish">Visit the shop →</button>` : ""}
+          <header>${isNew ? `<span class="step">Step 2 of 2</span>` : ""}<h2>${signedIn ? "Stash" : "Inventory"}</h2><p>${esc(profile.name)} · ${CLASSES[profile.cls].name}</p></header>
+          <h4>${armorSel ? "Armor" : "Hand items"} <small>${armorSel ? "Choose one" : "Fits either hand"}</small></h4>
+          <div class="inv-list">${armorSel ? invArmor : `${invItems}<button class="inv" data-key="item-none" data-item="">${art(EMPTY_HAND, "empty")}<span><b>Empty hand</b><small>Unequip this slot</small></span></button>`}</div>
+          ${signedIn ? `<button id="gr-shop" class="linkish">${icon("store")}Visit the shop</button>` : ""}
           <div class="detail">${detail}</div>
         </section>
         <section class="panel equip-panel">
-          <header><h2>Equipment</h2></header>
-          <button class="gslot armor ${armorSel ? "selected" : ""}" data-key="slot-armor" data-slot="armor"><em>Armor</em><i>${ARMOR_ICON[loadout.armor]}</i><span>${
-            armorEntry
-              ? `${armorEntry.material === "dragonscale" ? MYTHIC_LABEL : tierLabel(armorEntry.tier)} ${cap(armorEntry.base)} armor`
-              : "Birthday Suit"
-          }</span></button>
+          <header><h2>Equipment</h2><p>Armor, then four quick-swap sets</p></header>
+          <button class="gslot armor ${armorSel ? "selected" : ""}" data-key="slot-armor" data-slot="armor"><em>Armor</em>${art(ARMOR_ICON[loadout.armor])}<span><b>${
+            armorEntry ? `${cap(armorEntry.base)} armor` : "Birthday Suit"
+          }</b></span>${armorEntry ? (armorEntry.material === "dragonscale" ? MYTHIC_LABEL : tierLabel(armorEntry.tier)) : ""}</button>
           <div class="set-tabs">${gear.sets
             .map((s, i) => {
               const ic = (k: string | null) => {
                 const e = entry(k);
-                return e && e.kind === "item" ? ITEM_ICON[e.base as ItemId] : "✋";
+                return e && e.kind === "item"
+                  ? ITEM_ICON[e.base as ItemId]
+                  : `<span class="dim-ico">${EMPTY_HAND}</span>`;
               };
               const icons = twoHanded(s[0]) ? ic(s[0]) : `${ic(s[0])}${ic(s[1])}`;
-              return `<button class="set-tab ${i === setIndex ? "selected" : ""}" data-key="set-${i}" data-set="${i}"><b>${i + 1}</b><span>${icons}</span></button>`;
+              return `<button class="set-tab ${i === setIndex ? "selected" : ""}" data-key="set-${i}" data-set="${i}"><span>${icons}</span><small>Set ${i + 1}</small></button>`;
             })
             .join("")}</div>
           <div class="hands">${handSlot(0)}${handSlot(1)}</div>
-          <h4>Stats with this gear${profile.trait ? ` · ${TRAITS[profile.trait].name}` : ""}</h4>
+          <h4>Stats with this gear ${profile.trait ? `<small>${TRAITS[profile.trait].name}</small>` : ""}</h4>
           <div class="stats">${baseStatsHtml(loadout)}</div>
           <div class="actions">
             <button data-key="back" id="gr-back">Back</button>
-            <button data-key="save" id="gr-save" class="primary">${isNew ? "Save & Choose Mode →" : "Save"}</button>
+            <button data-key="save" id="gr-save" class="primary">${isNew ? "Save and choose a mode" : "Save"}</button>
           </div>
         </section>`,
         { onBack: () => back() },
       );
+      this.plate(profile);
       this.character(loadout, setIndex, "center");
 
       this.on(".gslot[data-hand]", "click", (_e, el) => {
@@ -861,13 +879,13 @@ export class Flow {
     const render = (focus?: string) => {
       const me = account.me;
       if (!me) return this.mainMenu();
-      const gold = me.wallet.gold;
+      const purse = me.wallet.gold;
       const row = (e: ShopEntry) => {
         const name = e.kind === "item" ? esc(ITEMS[e.base as ItemId].name) : `${cap(e.base)} armor`;
-        const icon = e.kind === "item" ? ITEM_ICON[e.base as ItemId] : ARMOR_ICON[e.base as ArmorChoice];
-        return `<button class="inv shopitem ${gold < e.price ? "cant" : ""}" data-key="${e.sku}" data-sku="${e.sku}">
-          <i>${icon}</i><span>${tierLabel(e.tier)} ${name}<small>${e.kind === "armor" ? "armor set" : ITEMS[e.base as ItemId].category === "contraption" ? "classless" : itemProficient(cls, ITEMS[e.base as ItemId]) ? "proficient" : "<em class=bad>not proficient for you</em>"}</small></span>
-          <b class="price">🪙 ${e.price}</b></button>`;
+        const glyph = e.kind === "item" ? ITEM_ICON[e.base as ItemId] : ARMOR_ICON[e.base as ArmorChoice];
+        return `<button class="inv shopitem ${purse < e.price ? "cant" : ""}" data-key="${e.sku}" data-sku="${e.sku}">
+          ${art(glyph)}<span><b>${name}</b><small>${tierLabelText(e.tier)} · ${e.kind === "armor" ? "armor set" : ITEMS[e.base as ItemId].category === "contraption" ? "classless" : itemProficient(cls, ITEMS[e.base as ItemId]) ? "proficient" : "<em class=bad>not proficient for you</em>"}</small></span>
+          <b class="price">${gold(e.price)}</b></button>`;
       };
       const refresh = Math.max(0, listing.refreshAt - Date.now());
       const hrs = Math.floor(refresh / 3_600_000);
@@ -885,22 +903,22 @@ export class Flow {
               ? stash
                   .map((s) => {
                     const name = s.kind === "item" ? esc(ITEMS[s.base as ItemId].name) : `${cap(s.base)} armor`;
-                    const icon = s.kind === "item" ? ITEM_ICON[s.base as ItemId] : ARMOR_ICON[s.base as ArmorChoice];
+                    const glyph = s.kind === "item" ? ITEM_ICON[s.base as ItemId] : ARMOR_ICON[s.base as ArmorChoice];
                     return `<button class="inv shopitem" data-key="sell-${s.id}" data-sell="${s.id}" data-kind="${s.kind}" data-base="${s.base}" data-tier="${s.tier}">
-                      <i>${icon}</i><span>${tierLabel(s.tier)} ${name}<small>${equipped.has(s.id) ? "equipped on a character" : "in stash"}</small></span>
-                      <b class="price">${s.sellPrice > 0 ? `+🪙 ${s.sellPrice}` : "worthless"}</b></button>`;
+                      ${art(glyph)}<span><b>${name}</b><small>${tierLabelText(s.tier)} · ${equipped.has(s.id) ? "equipped on a character" : "in stash"}</small></span>
+                      <b class="price">${s.sellPrice > 0 ? `+${gold(s.sellPrice)}` : "Worthless"}</b></button>`;
                   })
                   .join("")
               : `<p class="small">Your stash is empty. Impressive, in a sad way.</p>`;
       this.mount(
         "shop panel-left",
         `<section class="panel">
-          <header><h2>${SHOPKEEPER.name}</h2><p>${SHOPKEEPER.title} · You have <b class="gold">🪙 ${gold}</b></p></header>
+          <header class="with-score"><div><h2>${SHOPKEEPER.name}</h2><p>${SHOPKEEPER.title}</p></div>${score(purse, "Gold")}</header>
           <p class="quip-line">“${esc(quip)}”</p>
           <div class="tabs">
             <button class="tab ${current === "core" ? "selected" : ""}" data-key="tab-core" data-tab="core">Core stock</button>
             <button class="tab ${current === "rare" ? "selected" : ""}" data-key="tab-rare" data-tab="rare">Today's rare</button>
-            <button class="tab ${current === "sell" ? "selected" : ""}" data-key="tab-sell" data-tab="sell">Sell (${stash.length})</button>
+            <button class="tab ${current === "sell" ? "selected" : ""}" data-key="tab-sell" data-tab="sell">Sell <span class="count">${stash.length}</span></button>
           </div>
           <div class="inv-list">${list}</div>
           <div class="detail"></div>
@@ -1008,7 +1026,7 @@ export class Flow {
       this.mount(
         "skills panel-left",
         `<section class="panel wide">
-          <header><h2>Skills — ${esc(profile.name)}</h2><p>${CLASSES[profile.cls].name} · Lv ${profile.level}${signedIn ? "" : " · offline sandbox: 20 points"}</p></header>
+          <header><h2>Skills</h2><p>${esc(profile.name)} · ${CLASSES[profile.cls].name}${signedIn ? "" : " · offline sandbox, 20 points"}</p></header>
           <div class="tabs">
             <button class="tab ${current === "casual" ? "selected" : ""}" data-key="tab-casual" data-tab="casual">Casual · ${work.casual.length}/${profile.skillPoints}</button>
             ${signedIn ? `<button class="tab ${current === "ranked" ? "selected" : ""}" data-key="tab-ranked" data-tab="ranked">Ranked · ${work.ranked.length}/${RANKED_SKILL_BUDGET}</button>` : ""}
@@ -1028,6 +1046,7 @@ export class Flow {
         </section>`,
         { onBack: back },
       );
+      this.plate(profile);
       this.on(".tab", "click", (_e, el) => {
         current = el.dataset.tab as typeof current;
         render(`tab-${current}`);
@@ -1124,19 +1143,16 @@ export class Flow {
       this.mount(
         "shop panel-left",
         `<section class="panel">
-          <header><h2>${esc(info.name)}</h2><p>${esc(info.title)} · You have <b class="gold">🪙 ${me.wallet.gold}</b></p></header>
+          <header class="with-score"><div><h2>${esc(info.name)}</h2><p>${esc(info.title)}</p></div>${score(me.wallet.gold, "Gold")}</header>
           <p class="quip-line">“${esc(quip)}”</p>
           <h4>Materials</h4>
           <div class="mats">${["dragonscale", "ruby", "sapphire", "onyx"]
-            .map(
-              (m) =>
-                `<span class="mat ${m}"><b>${mats[m] ?? 0}</b> ${m === "dragonscale" ? "Dragonscale" : cap(m)}</span>`,
-            )
+            .map((m) => score(mats[m] ?? 0, m === "dragonscale" ? "Dragonscale" : cap(m), `mat ${m}`))
             .join("")}</div>
           ${
             r
               ? `<h4>Recipe: ${esc(r.name)} armor</h4>
-          <div class="itemcard"><h3>${esc(r.name)} armor</h3>
+          <div class="itemcard"><header>${art(icon("hammer"), "lg")}<h3>${esc(r.name)} armor</h3></header>
             <div class="tags">${MYTHIC_LABEL}<span>Mythic</span><span>3 gem sockets</span></div>
             <p class="flavor">Scales from a dragon you personally inconvenienced. Halves your armor weight's speed and stamina penalties.</p>
             <table><tr><th>Cost</th><td>${r.cost.dragonscale} Dragonscale + ${r.cost.gold} gold</td></tr>
@@ -1145,14 +1161,14 @@ export class Flow {
           <div class="chip-row">${(["light", "medium", "heavy"] as const)
             .map(
               (w) =>
-                `<button class="chip ${w === weight ? "selected" : ""}" data-w="${w}">${ARMOR_ICON[w]} ${w}</button>`,
+                `<button class="chip ${w === weight ? "selected" : ""}" data-w="${w}">${ARMOR_ICON[w]}<span>${w}</span></button>`,
             )
             .join("")}</div>
           <div class="detail">${armorCardHtml(weight, who?.cls ?? "barbarian", 3)}</div>`
               : ""
           }
           <div class="actions"><button id="bs-back">Back</button><button id="bs-craft" class="primary" ${canCraft ? "" : "disabled"}>${
-            canCraft ? "Forge it!" : `Need ${r?.cost.dragonscale ?? 10} Dragonscale + ${r?.cost.gold ?? 2000} gold`
+            canCraft ? "Forge" : `Needs ${r?.cost.dragonscale ?? 10} Dragonscale and ${r?.cost.gold ?? 2000} gold`
           }</button></div>
         </section>`,
         { onBack: back },
@@ -1210,7 +1226,7 @@ export class Flow {
         this.demo("online", me, { ...foe(), cls: profile.cls }, "brawler", "brawler");
     };
     const steps = ["Mode", "Setup", "Ready"];
-    const stepper = `<ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${i + 1}. ${s}</li>`).join("")}</ol>`;
+    const stepper = `<ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}"><b>${i + 1 < step ? icon("check") : i + 1}</b>${s}</li>`).join("")}</ol>`;
     const go = (next: 1 | 2 | 3, patch: Partial<WizardState> = {}) => this.wizard(profile, next, { ...st, ...patch });
     const back = () => (step === 1 ? this.mainMenu() : go((step - 1) as 1 | 2));
 
@@ -1218,7 +1234,7 @@ export class Flow {
       this.mount(
         "wizard",
         `<section class="panel wizard-panel">
-          <header>${stepper}<h2>Choose a Game Mode</h2><p>Fighting as <b>${esc(profile.name)}</b> · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · <a href="#" id="wz-gear">change gear</a> · <a href="#" id="wz-skills">skills</a></p></header>
+          <header>${stepper}<h2>Choose a mode</h2><p>Fighting as <b>${esc(profile.name)}</b> · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · <a href="#" id="wz-gear">change gear</a> · <a href="#" id="wz-skills">skills</a></p></header>
           <div class="modes">${MODES.map(
             (
               m,
@@ -1226,7 +1242,7 @@ export class Flow {
               <b>${m.title}</b><small>${m.tag}</small>${m.locked ? `<span class="lock">${m.locked}</span>` : ""}</button>`,
           ).join("")}</div>
           <div class="mode-detail"></div>
-          <div class="actions"><button id="wz-back">Back</button><button id="wz-next" class="primary">Next →</button></div>
+          <div class="actions"><button id="wz-back">Back</button><button id="wz-next" class="primary">Next</button></div>
         </section>`,
         { onBack: back },
       );
@@ -1238,7 +1254,7 @@ export class Flow {
         const online = id === "room" || id === "quick";
         if (m && d)
           d.innerHTML = `<h3>${m.title}</h3><p>${esc(m.text)}</p><ul>${m.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>${
-            m.locked ? `<p class="msg">Not playable yet — the horde is still doing its warm-up stretches.</p>` : ""
+            m.locked ? `<p class="msg">Not playable yet. The horde is still doing its warm-up stretches.</p>` : ""
           }${online && !signedIn ? `<p class="small dim">Playing as a guest: you can fight, but nothing is earned. Sign in from the main menu to get paid.</p>` : ""}`;
         for (const b of this.root.querySelectorAll<HTMLElement>(".mode"))
           b.classList.toggle("selected", b.dataset.mode === id);
@@ -1286,7 +1302,7 @@ export class Flow {
         if (st.mode === "duel") {
           body += `<h4>Opponent armor</h4><div class="chip-row">${ARMOR_CHOICES.map(
             (a) =>
-              `<button class="chip ${a === st.foeArmor ? "selected" : ""}" data-armor="${a}">${ARMOR_ICON[a]} ${a}</button>`,
+              `<button class="chip ${a === st.foeArmor ? "selected" : ""}" data-armor="${a}">${ARMOR_ICON[a]}<span>${a}</span></button>`,
           ).join("")}</div>
           <h4>Difficulty</h4><div class="diff-row">${AI_LEVELS.map(
             (l) =>
@@ -1300,19 +1316,19 @@ export class Flow {
           <button class="diff q ${st.ranked ? "selected" : ""}" data-q="ranked"><b>Ranked</b><small>Steel-normalized gear, your 20-point ranked skills. Rating ${r?.rating ?? 1500} (Glicko-2).</small></button>
         </div>`;
       } else if (st.mode === "horde") {
-        body = `<h4>Start at wave <small>(dev only — the server ignores this outside dev)</small></h4>
+        body = `<h4>Start at wave <small>Dev only, the server ignores this elsewhere</small></h4>
           <div class="room-row"><input id="wz-wave" type="text" inputmode="numeric" maxlength="3" value="${st.startWave}" /></div>
           <p class="small">Wave 5: Giant Skeleton · 10: Goblin King · 15: Bone Sorcerer · 20: the Dragon (drops Dragonscale).</p>`;
       } else if (st.mode === "room") {
         body = `<h4>Room code</h4><p class="small">Both players type the same code. Share it however you like — shouting works.</p>
-          <div class="room-row"><input id="wz-room" type="text" maxlength="24" value="${esc(st.room)}" spellcheck="false" /><button id="wz-reroll" title="New code">🎲</button></div>`;
+          <div class="room-row"><input id="wz-room" type="text" maxlength="24" value="${esc(st.room)}" spellcheck="false" /><button id="wz-reroll" title="New code" aria-label="New code">${icon("dice")}</button></div>`;
       }
       this.mount(
         "wizard",
         `<section class="panel wizard-panel">
-          <header>${stepper}<h2>${MODES.find((m) => m.id === st.mode)?.title ?? ""} — Setup</h2></header>
+          <header>${stepper}<h2>${MODES.find((m) => m.id === st.mode)?.title ?? ""}</h2><p>Setup</p></header>
           <div class="setup">${body}</div>
-          <div class="actions"><button id="wz-back">Back</button><button id="wz-next" class="primary">Next →</button></div>
+          <div class="actions"><button id="wz-back">Back</button><button id="wz-next" class="primary">Next</button></div>
         </section>`,
         { onBack: back },
       );
@@ -1370,18 +1386,20 @@ export class Flow {
     preview(st.mode);
     const set1 = me.sets[0] ?? [null, null];
     const item = (id: ItemId | null) =>
-      id ? `${ITEM_ICON[id]} ${esc(itemName(id, me.tiers?.[id] ?? 0))}` : "✋ Empty hand";
+      id
+        ? `<span class="inline-item">${ITEM_ICON[id]}${esc(itemName(id, me.tiers?.[id] ?? 0))}</span>`
+        : `<span class="inline-item dim">${EMPTY_HAND}Empty hand</span>`;
     const vs =
       st.mode === "duel"
         ? `vs ${CLASSES[st.opponent].name} (${st.foeArmor} armor) · ${AI_LEVELS.find((l) => l.id === st.ai)?.name}`
         : st.mode === "training"
           ? `vs a ${CLASSES[st.opponent].name} training dummy`
           : st.mode === "room"
-            ? `Room code <code>${esc(st.room)}</code> — waiting for whoever else types it`
+            ? `Room code <code>${esc(st.room)}</code>, waiting for whoever else types it`
             : st.mode === "horde"
-              ? `The horde${st.startWave > 1 ? ` (starting at wave ${st.startWave})` : ""} — solo, until you drop`
+              ? `The horde${st.startWave > 1 ? ` from wave ${st.startWave}` : ""}, solo, until you drop`
               : st.ranked
-                ? `Ranked queue · rating ${this.deps.account.me?.rating?.rating ?? 1500} — gear normalized to Steel, ranked skills`
+                ? `Ranked queue · rating ${this.deps.account.me?.rating?.rating ?? 1500} · gear normalized to Steel, ranked skills`
                 : `Casual queue · Gear Score ${profile.gearScore ?? "?"}`;
     const stakes =
       st.mode === "horde"
@@ -1397,17 +1415,17 @@ export class Flow {
     this.mount(
       "wizard",
       `<section class="panel wizard-panel">
-        <header>${stepper}<h2>Ready?</h2></header>
+        <header>${stepper}<h2>Ready</h2></header>
         <div class="summary">
-          <div class="who"><span class="cls ${profile.cls}" style="box-shadow: inset 0 -4px 0 ${TINTS[profile.tint] ?? TINTS[0]}">${CLASSES[profile.cls].name[0]}</span><div><b>${esc(profile.name)}</b><small>${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · ${esc(
+          <div class="who"><span class="cls ${profile.cls}" style="--tint: ${TINTS[profile.tint] ?? TINTS[0]}">${CLASSES[profile.cls].name[0]}</span><div><b>${esc(profile.name)}</b><small>${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · ${esc(
             me.armor === "none" ? "no armor" : `${TIERS[me.armorTier ?? 0]} ${me.armor} armor`,
           )}${profile.trait ? ` · ${TRAITS[profile.trait].name}` : ""}</small></div></div>
           <p class="vs">${vs}</p>
-          <table><tr><th>${prompt(d, "left")}</th><td>${item(set1[0] ?? null)}</td></tr><tr><th>${prompt(d, "right")}</th><td>${item(set1[1] ?? null)}</td></tr></table>
+          <table><tr><th><kbd>${prompt(d, "left")}</kbd></th><td>${item(set1[0] ?? null)}</td></tr><tr><th><kbd>${prompt(d, "right")}</kbd></th><td>${item(set1[1] ?? null)}</td></tr></table>
           <p class="small">${stakes}</p>
           <p class="small">Block early to parry (${prompt(d, "block")}), dodge with ${prompt(d, "dodge")}, lock on with ${prompt(d, "lock")}, swap sets with ${prompt(d, "swap")}, taunt with ${prompt(d, "taunt")}.</p>
         </div>
-        <div class="actions"><button id="wz-back">Back</button><button id="wz-go" class="primary big-go">Begin!</button></div>
+        <div class="actions"><button id="wz-back">Back</button><button id="wz-go" class="primary big-go">Fight</button></div>
       </section>`,
       { onBack: back },
     );

@@ -441,7 +441,7 @@ export async function respec(db: D1Database, accountId: string, characterId: str
       .prepare("UPDATE characters SET skills = ? WHERE id = ? AND account_id = ? AND changes() = 1")
       .bind(JSON.stringify({ ...skills, casual: [] }), characterId, accountId),
   ]);
-  if (!debit || debit.meta.changes !== 1) throw new GameError(402, `Respec costs ${cost} gold.`);
+  if (debit?.meta.changes !== 1) throw new GameError(402, `Respec costs ${cost} gold.`);
   return cost;
 }
 

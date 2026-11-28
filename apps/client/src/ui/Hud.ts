@@ -4,6 +4,7 @@ import {
   ENEMIES,
   INSPIRATION,
   ITEMS,
+  type ItemId,
   MATCH,
   PALADIN,
   RAGE,
@@ -14,6 +15,8 @@ import {
 import { type Fighter, type HordeState, handItem, hasContraption, type MatchState } from "@edgewrath/sim";
 import type { Device } from "../input/InputManager.js";
 import { prompt } from "../input/prompts.js";
+import { ITEM_ICON } from "./flow/common.js";
+import { icon } from "./icons.js";
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -26,20 +29,45 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
+/** Set innerHTML only when it changed (the HUD updates every frame). */
+function html(e: HTMLElement, v: string): void {
+  if (e.dataset.v === v) return;
+  e.dataset.v = v;
+  e.innerHTML = v;
+}
+
+/** A meter: label and value on a row above a slim track, never text printed inside the bar. */
 class Bar {
   readonly root: HTMLDivElement;
+  private track: HTMLDivElement;
   private fill: HTMLDivElement;
   private ghost: HTMLDivElement;
-  private label: HTMLSpanElement;
+  private name: HTMLSpanElement;
+  private value: HTMLSpanElement;
   private last = -1;
-  private ghostV = 1;
+  private ghostV = 0;
+  private segMax = 0;
 
   constructor(parent: HTMLElement, cls: string, label = "") {
-    this.root = el("div", `bar ${cls}`, parent);
-    this.ghost = el("div", "ghost", this.root);
-    this.fill = el("div", "fill", this.root);
-    this.label = el("span", "label", this.root);
-    this.label.textContent = label;
+    this.root = el("div", `meter ${cls}`, parent);
+    const head = el("div", "meter-head", this.root);
+    this.name = el("span", "meter-name", head);
+    this.value = el("span", "meter-value", head);
+    this.track = el("div", "track", this.root);
+    this.ghost = el("div", "ghost", this.track);
+    this.fill = el("div", "fill", this.track);
+    this.name.textContent = label;
+  }
+
+  setName(text: string): void {
+    if (this.name.textContent !== text) this.name.textContent = text;
+  }
+
+  /** Tick marks every `step` units, like hit-point boxes on a character sheet. */
+  segments(max: number, step = 20): void {
+    if (max === this.segMax || max <= 0) return;
+    this.segMax = max;
+    this.track.style.setProperty("--seg", `${(100 * step) / max}%`);
   }
 
   set(v: number, max: number, text?: string, dt = 0.016): void {
@@ -50,13 +78,25 @@ class Bar {
     }
     this.ghostV = p > this.ghostV ? p : Math.max(p, this.ghostV - dt * 0.4);
     this.ghost.style.width = `${this.ghostV * 100}%`;
-    if (text !== undefined && this.label.textContent !== text) this.label.textContent = text;
+    if (text !== undefined && this.value.textContent !== text) this.value.textContent = text;
   }
 }
+
+const ITEM_ID = new Map<unknown, ItemId>((Object.keys(ITEMS) as ItemId[]).map((k) => [ITEMS[k], k]));
+
+const ABILITY_HINT: Record<string, string> = {
+  barbarian: "Rage (when full)",
+  sorcerer: "Cycle metamagic",
+  bard: "Mockery, hold for Anthem",
+  paladin: "Arm Smite, hold to heal",
+  rogue: "Smoke bomb",
+};
 
 export class Hud {
   private root: HTMLElement;
   private hp: Bar;
+  private hpBox: HTMLDivElement;
+  private hpNum: HTMLElement;
   private stamina: Bar;
   private poise: Bar;
   private resource: Bar;
@@ -96,24 +136,28 @@ export class Hud {
     const foe = el("div", "hud-foe", root);
     this.foeBox = foe;
     this.foeName = el("div", "name", foe);
-    this.foeHp = new Bar(foe, "hp");
-    this.foeResource = new Bar(foe, "res small");
+    this.foeHp = new Bar(foe, "hp bare");
+    this.foeResource = new Bar(foe, "res");
     this.foeResource.root.hidden = true;
 
     this.announcer = el("div", "announcer", root);
 
-    const me = el("div", "hud-me", root);
+    const me = el("div", "hud-me hud-plate", root);
+    this.hpBox = el("div", "hp-box", me);
+    this.hpNum = el("b", "", this.hpBox);
+    el("small", "", this.hpBox).textContent = "HP";
     this.status = el("div", "status", me);
-    this.hp = new Bar(me, "hp", "HP");
-    this.stamina = new Bar(me, "stamina", "STA");
-    this.poise = new Bar(me, "poise small", "POISE");
+    const vitals = el("div", "vitals", me);
+    this.hp = new Bar(vitals, "hp bare");
+    this.stamina = new Bar(vitals, "stamina", "Stamina");
+    this.poise = new Bar(vitals, "poise bare");
     this.resourceRow = el("div", "res-row", me);
     this.resource = new Bar(this.resourceRow, "res");
     this.pips = el("div", "pips", this.resourceRow);
 
     const handsRow = el("div", "hud-hands", root);
-    this.hands = [el("div", "hand", handsRow), el("div", "hand", handsRow)];
-    this.ammo = el("div", "ammo", handsRow);
+    this.hands = [el("div", "hand hud-plate", handsRow), el("div", "hand hud-plate", handsRow)];
+    this.ammo = el("div", "ammo hud-plate", handsRow);
 
     this.controls = el("div", "hud-controls", root);
     this.reticle = el("div", "reticle", root);
@@ -153,10 +197,11 @@ export class Hud {
     const wave = `Wave ${h.wave}`;
     if (this.timer.textContent !== wave) this.timer.textContent = wave;
     this.timer.classList.toggle("countdown", h.phase !== "fighting");
-    const left = h.phase === "fighting" ? `☠ ${enemiesLeft}` : h.phase === "intro" ? `${Math.ceil(h.timer)}…` : "";
-    if (this.wins[0].textContent !== left) this.wins[0].textContent = left;
-    const right = h.chosen.length ? `✦ ${h.chosen.length}` : "";
-    if (this.wins[1].textContent !== right) this.wins[1].textContent = right;
+    html(
+      this.wins[0],
+      h.phase === "fighting" ? `${icon("skull")}${enemiesLeft}` : h.phase === "intro" ? `${Math.ceil(h.timer)}` : "",
+    );
+    html(this.wins[1], h.chosen.length ? `${icon("star")}${h.chosen.length}` : "");
     const chips = h.chosen.map((b) => BLESSINGS[b].name).join(" · ");
     if (this.blessed.textContent !== chips) this.blessed.textContent = chips;
 
@@ -164,7 +209,7 @@ export class Hud {
       const key = `${h.wave}:${h.choices.join(",")}`;
       if (key !== this.blessingKey) {
         this.blessingKey = key;
-        this.blessingBox.innerHTML = `<h3>Wave ${h.wave} cleared — choose a blessing</h3><div class="cards">${h.choices
+        this.blessingBox.innerHTML = `<h3>Wave ${h.wave} cleared. Choose a blessing</h3><div class="cards">${h.choices
           .map(
             (b, i) =>
               `<button class="bcard" data-n="${i + 1}"><kbd>${i + 1}</kbd><b>${BLESSINGS[b].name}</b><span>${BLESSINGS[b].text}</span></button>`,
@@ -175,7 +220,7 @@ export class Hud {
         }
       }
       const t = this.blessingBox.querySelector(".btimer");
-      if (t) t.textContent = `Press 1–3 (or D-pad) · auto-pick in ${Math.ceil(h.timer)} s`;
+      if (t) t.textContent = `Press 1–3 or the D-pad · auto-pick in ${Math.ceil(h.timer)} s`;
       this.blessingBox.hidden = false;
     } else {
       this.blessingBox.hidden = true;
@@ -199,71 +244,75 @@ export class Hud {
     showFoeResource: boolean,
     tick = 0,
   ): void {
-    this.hp.set(me.hp, me.maxHp, `${Math.ceil(me.hp)} / ${me.maxHp}`, dt);
-    this.stamina.set(me.stamina, me.maxStamina, undefined, dt);
+    this.hp.segments(me.maxHp);
+    this.hp.set(me.hp, me.maxHp, undefined, dt);
+    const hpText = `${Math.ceil(me.hp)}`;
+    if (this.hpNum.textContent !== hpText) this.hpNum.textContent = hpText;
+    this.hpBox.classList.toggle("low", me.hp <= me.maxHp * 0.25);
+    this.stamina.set(me.stamina, me.maxStamina, `${Math.floor(me.stamina)}`, dt);
     this.poise.set(me.poise, me.maxPoise, undefined, dt);
 
+    const ab = prompt(this.device, "ability");
+    const res = this.resource;
     if (me.loadout.cls === "barbarian") {
       const active = me.rageActive > 0;
-      this.resource.set(
-        me.rage,
-        RAGE.max,
-        active ? "RAGING!" : me.rage >= RAGE.max ? `RAGE READY [${prompt(this.device, "ability")}]` : "RAGE",
-        dt,
-      );
-      this.resource.root.classList.toggle("rage", true);
-      this.resource.root.classList.toggle("ready", me.rage >= RAGE.max && !active);
+      const ready = me.rage >= RAGE.max && !active;
+      res.root.className = `meter res rage ${ready ? "ready" : ""}`;
+      res.setName("Rage");
+      res.set(me.rage, RAGE.max, active ? "Raging" : ready ? `Ready · ${ab}` : `${Math.floor(me.rage)}`, dt);
       this.pips.textContent = "";
     } else if (me.loadout.cls === "bard") {
-      const ab = prompt(this.device, "ability");
-      this.resource.set(
+      res.root.className = "meter res bard";
+      res.setName(me.anthem > 0 ? "Anthem" : "Inspiration");
+      res.set(
         me.insp,
         INSPIRATION.max,
-        me.anthem > 0 ? `ANTHEM ${me.anthem.toFixed(1)}s` : `INSPIRATION ${me.insp}/${INSPIRATION.max}`,
+        me.anthem > 0 ? `${me.anthem.toFixed(1)} s` : `${me.insp} / ${INSPIRATION.max}`,
         dt,
       );
-      this.resource.root.classList.toggle("sorcery", true);
       // Beat pulse: lights up within ±100 ms of each 120 BPM beat (same clock as the sim).
       const beat = 60 / INSPIRATION.bpm;
       const t = (tick * TICK_DT) % beat;
       const on = Math.min(t, beat - t) <= INSPIRATION.window;
-      this.pips.innerHTML = `<span class="beat ${on ? "on" : ""}">♪</span> Hit on the beat · Mockery [${ab}] (2) · hold [${ab}] Anthem (3)`;
+      html(
+        this.pips,
+        `<span class="beat ${on ? "on" : ""}"></span>Hit on the beat · tap ${ab} Mockery (2) · hold ${ab} Anthem (3)`,
+      );
     } else if (me.loadout.cls === "paladin") {
-      const ab = prompt(this.device, "ability");
       const max = PALADIN.smiteCharges + 3;
-      this.resource.set(
+      res.root.className = `meter res paladin ${me.smiteArmed ? "ready" : ""}`;
+      res.setName("Smite");
+      res.set(
         me.smite,
         Math.max(PALADIN.smiteCharges, Math.min(max, me.smite + (me.smiteArmed ? 1 : 0))),
-        me.smiteArmed ? "SMITE ARMED" : `SMITE ${me.smite}`,
+        me.smiteArmed ? `Armed · ${me.smite} left` : `${me.smite} charges`,
         dt,
       );
-      this.resource.root.classList.toggle("rage", true);
-      this.pips.textContent = `Arm Smite [${ab}] · hold [${ab}] Lay on Hands${me.layUsed ? " (used)" : ""}`;
+      this.pips.textContent = `Tap ${ab} to arm Smite · hold ${ab} for Lay on Hands${me.layUsed ? " (used)" : ""}`;
     } else if (me.loadout.cls === "rogue") {
-      const ab = prompt(this.device, "ability");
       const cd = me.smokeCd;
-      this.resource.set(
-        ROGUE.smokeCooldown - cd,
-        ROGUE.smokeCooldown,
-        cd > 0 ? `SMOKE ${cd.toFixed(1)}s` : `SMOKE READY [${ab}]`,
-        dt,
-      );
-      this.resource.root.classList.toggle("sorcery", true);
+      res.root.className = `meter res rogue ${me.sneakT > 0 ? "ready" : ""}`;
+      res.setName("Smoke bomb");
+      res.set(ROGUE.smokeCooldown - cd, ROGUE.smokeCooldown, cd > 0 ? `${cd.toFixed(1)} s` : `Ready · ${ab}`, dt);
       this.pips.textContent =
-        me.sneakT > 0 ? "SNEAK ATTACK READY" : "Sneak attack: after a dodge/parry, or from behind";
+        me.sneakT > 0 ? "Sneak attack ready" : "Sneak attack after a dodge or parry, or from behind";
     } else {
-      this.resource.set(me.sp, SORCERY.max, `SORCERY ${me.sp}/${SORCERY.max}`, dt);
-      this.resource.root.classList.toggle("sorcery", true);
-      const meta = me.metamagic === "none" ? "—" : me.metamagic.toUpperCase();
-      this.pips.textContent = `Metamagic [${prompt(this.device, "ability")}]: ${meta}${me.metamagic !== "none" ? ` (${SORCERY.cost[me.metamagic]} SP)` : ""}`;
+      res.root.className = "meter res";
+      res.setName("Sorcery");
+      res.set(me.sp, SORCERY.max, `${me.sp} / ${SORCERY.max}`, dt);
+      const meta = me.metamagic === "none" ? "none" : me.metamagic.charAt(0).toUpperCase() + me.metamagic.slice(1);
+      this.pips.textContent = `Metamagic: ${meta}${me.metamagic !== "none" ? ` (${SORCERY.cost[me.metamagic]} SP)` : ""} · ${ab} to cycle`;
     }
 
     const flags: string[] = [];
-    if (me.stagger > 0) flags.push("STAGGERED");
-    if (me.block >= 0) flags.push(me.block < 0.25 ? "PARRY!" : "BLOCKING");
-    if (me.dodge) flags.push("DODGE");
-    if (me.lockTarget >= 0) flags.push("LOCKED");
-    this.status.textContent = flags.join(" · ");
+    if (me.stagger > 0) flags.push(`<span class="flag bad">Staggered</span>`);
+    if (me.block >= 0)
+      flags.push(
+        me.block < 0.25 ? `<span class="flag parry">Parry window</span>` : `<span class="flag">Blocking</span>`,
+      );
+    if (me.dodge) flags.push(`<span class="flag">Dodge</span>`);
+    if (me.lockTarget >= 0) flags.push(`<span class="flag">Locked on</span>`);
+    html(this.status, flags.join(""));
 
     for (const h of [0, 1] as const) {
       const item = handItem(me, h);
@@ -273,31 +322,51 @@ export class Hud {
       const key = `${btn}|${name}|${me.setIndex}`;
       if (slot.dataset.key !== key) {
         slot.dataset.key = key;
-        slot.innerHTML = `<kbd>${btn}</kbd><span>${name}</span><small>Set ${me.setIndex + 1} · tap / hold</small>`;
+        const id = item ? ITEM_ID.get(item) : undefined;
+        slot.innerHTML = `<kbd>${btn}</kbd>${id ? ITEM_ICON[id] : icon("hand")}<span>${name}</span><small>Set ${me.setIndex + 1} · tap or hold</small>`;
       }
       slot.classList.toggle("busy", me.action?.hand === h);
     }
     if (hasContraption(me)) {
       this.ammo.hidden = false;
-      const reload = me.ammo.reload > 0 ? ` · RELOADING ${me.ammo.reload.toFixed(1)}s` : "";
-      this.ammo.textContent = `🔫 ${me.ammo.mag}/${ITEMS.pistol.ammo?.magazine} | ${me.ammo.reserve}${reload}`;
+      const reload = me.ammo.reload > 0 ? `<small>Reloading ${me.ammo.reload.toFixed(1)} s</small>` : "";
+      html(this.ammo, `${icon("pistol")}${me.ammo.mag} / ${ITEMS.pistol.ammo?.magazine} · ${me.ammo.reserve}${reload}`);
     } else {
       this.ammo.hidden = true;
     }
 
     this.foeBox.hidden = !foe;
     if (foe) {
-      const nm = `${foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name}${foe.stagger > 0 ? " — STAGGERED" : ""}`;
-      if (this.foeName.textContent !== nm) this.foeName.textContent = nm;
-      this.foeHp.set(foe.hp, foe.maxHp, `${Math.ceil(foe.hp)}`, dt);
+      const nm = `${foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name}${foe.stagger > 0 ? "<small>Staggered</small>" : ""}`;
+      html(this.foeName, nm);
+      this.foeHp.segments(foe.maxHp);
+      this.foeHp.set(foe.hp, foe.maxHp, undefined, dt);
       this.foeResource.root.hidden = !showFoeResource;
       if (showFoeResource) {
-        if (foe.loadout.cls === "barbarian") this.foeResource.set(foe.rage, RAGE.max, "RAGE", dt);
-        else if (foe.loadout.cls === "bard") this.foeResource.set(foe.insp, INSPIRATION.max, "INSPIRATION", dt);
-        else if (foe.loadout.cls === "paladin") this.foeResource.set(foe.smite, PALADIN.smiteCharges, "SMITE", dt);
-        else if (foe.loadout.cls === "rogue")
-          this.foeResource.set(ROGUE.smokeCooldown - foe.smokeCd, ROGUE.smokeCooldown, "SMOKE", dt);
-        else this.foeResource.set(foe.sp, SORCERY.max, "SP", dt);
+        const fr = this.foeResource;
+        const c = foe.loadout.cls;
+        fr.root.className = `meter res ${c === "barbarian" ? "rage" : c === "sorcerer" ? "" : c}`;
+        if (c === "barbarian") {
+          fr.setName("Rage");
+          fr.set(foe.rage, RAGE.max, `${Math.floor(foe.rage)}`, dt);
+        } else if (c === "bard") {
+          fr.setName("Inspiration");
+          fr.set(foe.insp, INSPIRATION.max, `${foe.insp}`, dt);
+        } else if (c === "paladin") {
+          fr.setName("Smite");
+          fr.set(foe.smite, PALADIN.smiteCharges, `${foe.smite}`, dt);
+        } else if (c === "rogue") {
+          fr.setName("Smoke bomb");
+          fr.set(
+            ROGUE.smokeCooldown - foe.smokeCd,
+            ROGUE.smokeCooldown,
+            foe.smokeCd > 0 ? `${foe.smokeCd.toFixed(0)} s` : "Ready",
+            dt,
+          );
+        } else {
+          fr.setName("Sorcery");
+          fr.set(foe.sp, SORCERY.max, `${foe.sp}`, dt);
+        }
       }
     }
 
@@ -310,8 +379,10 @@ export class Hud {
       this.timer.classList.toggle("countdown", match.phase === "countdown");
       for (const i of [0, 1] as const) {
         const n = match.wins[i] ?? 0;
-        const html = `${"●".repeat(n)}${"○".repeat(Math.max(0, MATCH.roundsToWin - n))}`;
-        if (this.wins[i].textContent !== html) this.wins[i].textContent = html;
+        html(
+          this.wins[i],
+          Array.from({ length: MATCH.roundsToWin }, (_, k) => `<i class="${k < n ? "on" : ""}"></i>`).join(""),
+        );
       }
     }
 
@@ -327,16 +398,16 @@ export class Hud {
       const rows: [string, string][] = [
         [prompt(d, "move"), "Move"],
         [prompt(d, "camera"), "Camera"],
-        [`${prompt(d, "left")} / ${prompt(d, "right")}`, "Left / right hand (tap · hold)"],
+        [`${prompt(d, "left")} / ${prompt(d, "right")}`, "Left / right hand (tap, hold)"],
         [prompt(d, "block"), "Block (early = parry)"],
         [prompt(d, "dodge"), "Dodge"],
-        [prompt(d, "ability"), me.loadout.cls === "barbarian" ? "Rage (when full)" : "Cycle metamagic"],
+        [prompt(d, "ability"), ABILITY_HINT[me.loadout.cls] ?? "Class ability"],
         [prompt(d, "lock"), "Lock-on"],
         [prompt(d, "swap"), "Swap item set"],
         [prompt(d, "taunt"), "Taunt"],
         [prompt(d, "pause"), "Pause"],
       ];
-      this.controls.innerHTML = rows.map(([k, v]) => `<div><kbd>${k}</kbd> ${v}</div>`).join("");
+      this.controls.innerHTML = rows.map(([k, v]) => `<div><kbd>${k}</kbd>${v}</div>`).join("");
     }
   }
 }

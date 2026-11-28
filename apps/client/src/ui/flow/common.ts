@@ -15,6 +15,7 @@ import {
   type TraitId,
 } from "@edgewrath/content";
 import { derivedStats, type FighterLoadout } from "@edgewrath/sim";
+import { icon } from "../icons.js";
 
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -29,6 +30,16 @@ export function statBar(label: string, value: number, max: number, text: string)
   return `<div class="statrow"><span>${label}</span><div class="sbar"><i style="width:${pct}%"></i></div><b>${text}</b></div>`;
 }
 
+/** The signature: a number in a boxed field with its label under it, like a character-sheet score. */
+export function score(value: string | number, label: string, cls = ""): string {
+  return `<span class="score ${cls}"><b>${value}</b><small>${label}</small></span>`;
+}
+
+/** Gold as an inline figure (coin glyph + tabular number). */
+export function gold(n: number): string {
+  return `<span class="coin">${icon("coins")}<b>${n.toLocaleString("en-US")}</b></span>`;
+}
+
 /** Team colors (appearance tint). */
 export const TINTS = ["#3373e6", "#e64d33", "#3fae5a", "#c9a227", "#8a4fd8", "#2bb3b3", "#e0609e", "#6b6b6b"];
 
@@ -38,18 +49,23 @@ export function tierLabel(tier: number): string {
   return `<span class="tier t${tier}">${TIERS[tier] ?? "Iron"}</span>`;
 }
 
+/** Loot-card art tile: the item's line glyph on a raised square. */
+export function art(glyph: string, cls = ""): string {
+  return `<i class="art ${cls}">${glyph}</i>`;
+}
+
 /** Base stats panel, computed with the sim's own derivedStats so it always matches gameplay. */
 export function baseStatsHtml(loadout: FighterLoadout): string {
   const d = derivedStats(loadout);
-  return [
-    statBar("Health", d.maxHp, 140, `${d.maxHp}`),
-    statBar("Stamina", d.maxStamina, 125, `${d.maxStamina} · ${Math.round(STAMINA.regenPerSec * d.staminaRegenMul)}/s`),
-    statBar("Poise", d.maxPoise, 95, `${d.maxPoise}`),
-    statBar("Speed", d.moveSpeedMul * 5, 5.2, `${(d.moveSpeedMul * 5).toFixed(1)} m/s`),
-    statBar("Armor", d.damageReduction * 100, 50, `${Math.round(d.damageReduction * 100)}%`),
-    `<div class="statrow"><span>Dodge</span><b class="wide">${d.weight.dodge} · ${(d.weight.dodgeDistance * d.dodgeDistanceMul).toFixed(1)} m</b></div>`,
-    `<div class="statrow"><span>Crit</span><b class="wide">${Math.round(d.critChance * 100)}% (Nat 20)</b></div>`,
-  ].join("");
+  return `<div class="sheet">${[
+    score(d.maxHp, "Health"),
+    score(d.maxStamina, `Stamina · ${Math.round(STAMINA.regenPerSec * d.staminaRegenMul)}/s`),
+    score(d.maxPoise, "Poise"),
+    score(`${Math.round(d.damageReduction * 100)}%`, "Armor"),
+    score((d.moveSpeedMul * 5).toFixed(1), "Speed · m/s"),
+    score(`${(d.weight.dodgeDistance * d.dodgeDistanceMul).toFixed(1)} m`, `Dodge · ${d.weight.dodge}`),
+    score(`${Math.round(d.critChance * 100)}%`, "Crit · Nat 20", "crit"),
+  ].join("")}</div>`;
 }
 
 export function baseLoadout(cls: ClassId, armor: ArmorChoice, trait?: TraitId): FighterLoadout {
@@ -96,7 +112,7 @@ export function itemCardHtml(id: ItemId, cls: ClassId, tier = 0, extra = ""): st
   const tag =
     it.category === "contraption" ? "Classless" : prof ? "Proficient" : "Not proficient (−25% dmg, +20% stamina)";
   return `<div class="itemcard">
-    <h3>${esc(it.name)}</h3>
+    <header>${art(ITEM_ICON[id], "lg")}<h3>${esc(it.name)}</h3></header>
     <div class="tags">${tierLabel(tier)}<span>${CATEGORY_LABEL[it.category]}</span><span>${it.twoHanded ? "Two-handed" : "One-handed"}</span>
       <span class="${prof ? "good" : "bad"}">${tag}</span></div>
     <p class="flavor">${esc(it.flavor)}</p>
@@ -118,7 +134,7 @@ export function armorCardHtml(armor: ArmorChoice, cls: ClassId, tier = 0, extra 
     heavy: "Clanks loudly. Shrugs off hits and turns dodges into shoulder-checks.",
   };
   return `<div class="itemcard">
-    <h3>${esc(ARMOR_NAMES[armor].replace(/^Iron /, ""))}</h3>
+    <header>${art(ARMOR_ICON[armor], "lg")}<h3>${esc(ARMOR_NAMES[armor].replace(/^Iron /, ""))}</h3></header>
     <div class="tags">${armor === "none" ? "" : tierLabel(tier)}<span>${armor === "none" ? "No" : d.weight.name} armor</span><span class="${proficient ? "good" : "bad"}">${proficient ? "Proficient" : "Not proficient (−20% stamina regen)"}</span></div>
     <p class="flavor">${desc[armor]}</p>
     <table>
@@ -131,23 +147,30 @@ export function armorCardHtml(armor: ArmorChoice, cls: ClassId, tier = 0, extra 
   </div>`;
 }
 
-/** Small inline glyphs per item so slots read at a glance (no third-party icon art). */
+/** One line glyph per item (see ui/icons.ts), shared by every list, slot and card. */
 export const ITEM_ICON: Record<ItemId, string> = {
-  boneBlade: "🦴",
-  boneBow: "🏹",
-  goblinClub: "🏏",
-  bossCleaver: "🔪",
-  boneStaff: "💀",
-  dragonBite: "🐉",
-  dragonBreath: "🔥",
-  sword: "🗡️",
-  axe: "🪓",
-  greataxe: "⚒️",
-  shield: "🛡️",
-  staff: "🪄",
-  pistol: "🔫",
-  dagger: "🔪",
-  lute: "🪕",
+  boneBlade: icon("bone"),
+  boneBow: icon("bow"),
+  goblinClub: icon("club"),
+  bossCleaver: icon("cleaver"),
+  boneStaff: icon("skull"),
+  dragonBite: icon("fang"),
+  dragonBreath: icon("flame"),
+  sword: icon("sword"),
+  axe: icon("axe"),
+  greataxe: icon("greataxe"),
+  shield: icon("shield"),
+  staff: icon("wand"),
+  pistol: icon("pistol"),
+  dagger: icon("dagger"),
+  lute: icon("lute"),
 };
 
-export const ARMOR_ICON: Record<ArmorChoice, string> = { none: "🩲", light: "👖", medium: "🧶", heavy: "🥫" };
+export const ARMOR_ICON: Record<ArmorChoice, string> = {
+  none: icon("briefs"),
+  light: icon("shirt"),
+  medium: icon("vest"),
+  heavy: icon("cuirass"),
+};
+
+export const EMPTY_HAND = icon("hand");

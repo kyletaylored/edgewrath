@@ -1,3 +1,6 @@
+import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/fraunces";
+import "@fontsource-variable/jetbrains-mono";
 import "./style.css";
 import "./ui/flow/flow.css";
 import { Engine } from "@babylonjs/core";
@@ -59,14 +62,14 @@ const session = new Session(engine, input, hud, popups, {
       const waveLine = r?.wave ? `<p class="small">Reached wave ${r.wave}${drops ? ` · ${drops}` : ""}</p>` : "";
       if (r && !r.guest) {
         const ratingLine = r.rating ? `<p class="small">Ranked rating: <b>${r.rating}</b></p>` : "";
-        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}!</b>` : ""}</p>${waveLine}${ratingLine}`;
+        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}</b>` : ""}</p>${waveLine}${ratingLine}`;
         await account.refresh();
       } else if (r?.guest) {
-        rewardLine = `${waveLine}<p class="small">Guest match — sign in to earn gold and XP.</p>`;
+        rewardLine = `${waveLine}<p class="small">Guest match. Sign in to earn gold and XP.</p>`;
       }
     } else if (current.setup?.mode === "horde") {
       const s = session.active instanceof LocalHorde ? session.active.sim : null;
-      rewardLine = `<p class="small">Reached wave ${s?.horde?.wave ?? "?"} (offline — nothing earned)</p>`;
+      rewardLine = `<p class="small">Reached wave ${s?.horde?.wave ?? "?"} (offline, nothing earned)</p>`;
     } else if (p && current.setup?.mode !== "training") {
       account.roster.record(p.id, won);
     }

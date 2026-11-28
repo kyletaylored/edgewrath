@@ -18,7 +18,7 @@ function watchErrors(page: Page): string[] {
 test("first visit becomes a guest account with the full economy", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(`${base}/?menu`);
-  await expect(page.locator(".acct")).toContainText("guest, no sign-in");
+  await expect(page.locator(".acct")).toContainText("Guest account · no sign-in");
   await expect(page.locator("#mm-shop")).toBeEnabled();
   const me = await page.evaluate(() => fetch("/api/session").then((r) => r.json()));
   expect(me.me.account.kind).toBe("guest");
@@ -33,14 +33,14 @@ test("dev login → create character with trait → stash gear → shop buy/sell
   const user = `pw${Date.now().toString(36)}`;
   await page.goto(`${base}/?menu&devUser=${user}`);
   await expect(page.locator(".acct")).toContainText(`${user} (dev)`);
-  await expect(page.locator(".acct")).toContainText("100 gold");
+  await expect(page.locator(".acct .score")).toContainText("100");
 
   // Create: Barbarian, Lucky, heavy armor, green.
   await page.click("#mm-new");
   await page.click('.trait[data-trait="lucky"]');
   await page.click('.chip[data-armor="heavy"]');
   await page.click('.swatch[data-tint="2"]');
-  await expect(page.locator(".class-detail")).toContainText("8% (Nat 20)");
+  await expect(page.locator(".class-detail")).toContainText("Crit · Nat 20");
   await page.fill("#cr-name", "Grog the Server-Backed");
   await page.click("#cr-next");
 
