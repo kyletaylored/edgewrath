@@ -77,7 +77,13 @@ function actionLine(label: string, a: ItemAction, mul: number): string {
   }
 }
 
-const CATEGORY_LABEL = { melee: "Melee weapon", shield: "Shield", focus: "Focus", contraption: "Contraption" };
+const CATEGORY_LABEL = {
+  melee: "Melee weapon",
+  shield: "Shield",
+  focus: "Focus",
+  contraption: "Contraption",
+  instrument: "Instrument",
+};
 
 export function itemName(id: ItemId, tier = 0): string {
   return `${TIERS[tier] ?? "Iron"} ${ITEMS[id].name}`;
@@ -140,6 +146,8 @@ export const ITEM_ICON: Record<ItemId, string> = {
   shield: "🛡️",
   staff: "🪄",
   pistol: "🔫",
+  dagger: "🔪",
+  lute: "🪕",
 };
 
 export const ARMOR_ICON: Record<ArmorChoice, string> = { none: "🩲", light: "👖", medium: "🧶", heavy: "🥫" };

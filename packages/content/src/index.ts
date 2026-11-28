@@ -4,5 +4,6 @@ export * from "./economy.js";
 export * from "./flavor.js";
 export * from "./horde.js";
 export * from "./items.js";
+export * from "./skills.js";
 export * from "./traits.js";
 export * from "./tunables.js";

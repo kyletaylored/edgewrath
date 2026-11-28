@@ -2,13 +2,16 @@ import {
   ARENA_RADIUS,
   DODGE,
   HOLD_THRESHOLD,
+  INSPIRATION,
   ITEMS,
   type ItemAction,
   MATCH,
   MELEE_ARC,
   METAMAGIC_CYCLE,
   MOVE,
+  PALADIN,
   RAGE,
+  ROGUE,
   SORCERY,
   STAMINA,
   TAUNT,
@@ -119,15 +122,30 @@ function processInput(state: SimState, f: Fighter, input: InputFrame, dt: number
   const pressed = held & ~f.prevButtons;
   const released = ~held & f.prevButtons;
 
-  if (pressed & BTN.LOCK) {
+  if (pressed & BTN.LOCK && f.lockout <= 0) {
     f.lockTarget = f.lockTarget >= 0 ? -1 : (opponentOf(state, f)?.id ?? -1);
   }
+  if (f.lockout > 0) f.lockTarget = -1;
   if (f.lockTarget >= 0) {
     const t = state.fighters[f.lockTarget];
     if (!t || !isFoe(f, t)) f.lockTarget = state.config.mode === "horde" && t ? (nearestFoe(state, f)?.id ?? -1) : -1;
   }
 
-  if (pressed & BTN.ABILITY) useAbility(state, f);
+  // Bard and Paladin have tap + hold abilities on the one button; everyone else acts on press.
+  const tapHold = f.loadout.cls === "bard" || f.loadout.cls === "paladin";
+  if (tapHold) {
+    if (pressed & BTN.ABILITY) f.abilityHold = 0;
+    else if (held & BTN.ABILITY && f.abilityHold >= 0) {
+      f.abilityHold += dt;
+      if (f.abilityHold >= HOLD_THRESHOLD) {
+        useAbility(state, f, true);
+        f.abilityHold = -2;
+      }
+    } else if (released & BTN.ABILITY) {
+      if (f.abilityHold >= 0) useAbility(state, f, false);
+      f.abilityHold = -1;
+    }
+  } else if (pressed & BTN.ABILITY) useAbility(state, f, false);
   if (pressed & BTN.TAUNT && !f.action && !f.dodge && f.stagger <= 0 && f.taunt <= 0) startTaunt(state, f);
   if (f.taunt > 0) {
     // Emoting: no attacks or blocks, slow walk.
@@ -176,10 +194,70 @@ function processInput(state: SimState, f: Fighter, input: InputFrame, dt: number
   move(state, f, input, dt);
 }
 
-function useAbility(state: SimState, f: Fighter): void {
+function useAbility(state: SimState, f: Fighter, hold: boolean): void {
+  const ds = derivedStats(f.loadout);
+  const sk = ds.skill;
+  if (f.loadout.cls === "bard") {
+    if (hold) {
+      if (f.insp >= INSPIRATION.anthemCost) {
+        f.insp -= INSPIRATION.anthemCost;
+        f.anthem = INSPIRATION.anthemDuration + sk.anthemDurationAdd;
+        state.events.push({ type: "anthem", fighter: f.id });
+      }
+      return;
+    }
+    if (f.insp < INSPIRATION.mockeryCost) return;
+    const range = INSPIRATION.mockeryRange + sk.mockeryRangeAdd;
+    const locked = f.lockTarget >= 0 ? state.fighters[f.lockTarget] : undefined;
+    const target = locked && isFoe(f, locked) ? locked : nearestFoe(state, f);
+    if (!target || Math.hypot(target.x - f.x, target.z - f.z) > range) return;
+    f.insp -= INSPIRATION.mockeryCost;
+    const interrupted = !!target.action && target.action.t < target.action.windup + target.action.active;
+    if (interrupted) {
+      target.action = null;
+      target.buffered = null;
+    }
+    state.events.push({ type: "mockery", fighter: f.id, target: target.id, interrupted });
+    if (ds.keystones.has("viciousMockery")) {
+      applyHit(state, f, target, { damage: 8, poise: 0, dmgMul: 1, melee: false, fromX: f.x, fromZ: f.z });
+      stagger(state, target, 0.6);
+    }
+    return;
+  }
+  if (f.loadout.cls === "paladin") {
+    if (hold) {
+      if (!f.layUsed && f.hp < f.maxHp) {
+        const amount = Math.min(f.maxHp - f.hp, PALADIN.layOnHands + sk.layOnHandsAdd);
+        f.hp += amount;
+        f.layUsed = true;
+        state.events.push({ type: "layOnHands", fighter: f.id, amount });
+      }
+      return;
+    }
+    if (f.smiteArmed) {
+      f.smiteArmed = false;
+      f.smite++;
+    } else if (f.smite > 0) {
+      f.smite--;
+      f.smiteArmed = true;
+    } else return;
+    state.events.push({ type: "smiteArmed", fighter: f.id, armed: f.smiteArmed });
+    return;
+  }
+  if (f.loadout.cls === "rogue") {
+    if (f.smokeCd > 0) return;
+    f.smokeCd = ROGUE.smokeCooldown * sk.smokeCooldownMul;
+    for (const o of state.fighters) {
+      if (!isFoe(f, o) || Math.hypot(o.x - f.x, o.z - f.z) > ROGUE.smokeRadius) continue;
+      o.lockTarget = -1;
+      o.lockout = ROGUE.smokeLockout;
+    }
+    state.events.push({ type: "smoke", fighter: f.id, x: q(f.x), z: q(f.z) });
+    return;
+  }
   if (f.loadout.cls === "barbarian") {
     if (f.rage >= RAGE.max && f.rageActive <= 0) {
-      f.rageActive = RAGE.duration;
+      f.rageActive = RAGE.duration + sk.rageDurationAdd;
       f.block = -1;
       state.events.push({ type: "rage", fighter: f.id });
     }
@@ -236,6 +314,8 @@ function tryDodge(state: SimState, f: Fighter, input: InputFrame): void {
     speed: (w.dodgeDistance * ds.dodgeDistanceMul) / w.dodgeDuration,
     checked: false,
   };
+  // Rogue: the sneak-attack window runs through the dodge and 1 s past it.
+  if (f.loadout.cls === "rogue") f.sneakT = w.dodgeDuration + ROGUE.sneakWindow + ds.skill.sneakWindowAdd;
   state.events.push({ type: "dodge", fighter: f.id });
 }
 
@@ -322,17 +402,19 @@ function startAction(state: SimState, f: Fighter, hand: Hand, heavy: boolean): b
   if (f.stamina <= 0) return false;
 
   const prof = proficiencyMuls(f.loadout, item);
-  let dmgMul = prof.dmg * (f.rageActive > 0 ? RAGE.damageMul : 1) * f.scale;
+  const fs = derivedStats(f.loadout);
+  const rageMul = f.rageActive > 0 && !fs.keystones.has("juggernaut") ? RAGE.damageMul + fs.skill.rageDamageAdd : 1;
+  let dmgMul = prof.dmg * rageMul * f.scale;
   let windup = act.windup;
   let meta = "none" as ActionState["meta"];
   if (item.category === "focus" && f.metamagic !== "none") {
-    const cost = SORCERY.cost[f.metamagic];
+    const cost = Math.max(0, SORCERY.cost[f.metamagic] - (fs.keystones.has("metamagicMaster") ? 1 : 0));
     if (f.sp >= cost) {
       f.sp -= cost;
       meta = f.metamagic;
       f.metamagic = "none";
       if (meta === "quicken") windup *= SORCERY.quickenWindupMul;
-      if (meta === "empower") dmgMul *= SORCERY.empowerDamageMul;
+      if (meta === "empower") dmgMul *= SORCERY.empowerDamageMul + fs.skill.empowerAdd;
     }
   }
 
@@ -574,9 +656,45 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
   if (f.taunt > 0) f.taunt = Math.max(0, f.taunt - dt);
   if (f.tauntCd > 0) f.tauntCd = Math.max(0, f.tauntCd - dt);
 
+  if (f.sneakT > 0) f.sneakT = Math.max(0, f.sneakT - dt);
+  if (f.smokeCd > 0) f.smokeCd = Math.max(0, f.smokeCd - dt);
+  if (f.lockout > 0) f.lockout = Math.max(0, f.lockout - dt);
+  if (f.anthem > 0) {
+    f.anthem = Math.max(0, f.anthem - dt);
+    if (stats.keystones.has("encore") && f.hp > 0) f.hp = Math.min(f.maxHp, f.hp + 2 * dt);
+  }
+  if (f.poison.length && f.hp > 0) {
+    for (const p of f.poison) {
+      f.hp = Math.max(0, Math.round((f.hp - p.dps * Math.min(dt, p.t)) * 100) / 100);
+      p.t -= dt;
+    }
+    f.poison = f.poison.filter((p) => p.t > 0);
+    if (f.hp <= 0) {
+      f.action = null;
+      f.block = -1;
+      state.events.push({ type: "ko", fighter: f.id });
+    }
+  }
   if (f.rageActive > 0) {
-    f.rageActive = Math.max(0, f.rageActive - dt);
-    f.rage = (RAGE.max * f.rageActive) / RAGE.duration;
+    if (stats.keystones.has("berserker")) {
+      // Rage never runs out, but drains health (never below 1).
+      f.rage = RAGE.max;
+      f.hp = Math.max(Math.min(f.hp, 1), f.hp - 3 * dt);
+    } else {
+      f.rageActive = Math.max(0, f.rageActive - dt);
+      f.rage = (RAGE.max * f.rageActive) / (RAGE.duration + stats.skill.rageDurationAdd);
+    }
+    if (stats.keystones.has("totem")) {
+      f.pulseT -= dt;
+      if (f.pulseT <= 0) {
+        f.pulseT = 2;
+        state.events.push({ type: "shockwave", fighter: f.id, x: q(f.x), z: q(f.z) });
+        for (const o of state.fighters) {
+          if (isFoe(f, o) && Math.hypot(o.x - f.x, o.z - f.z) <= 3 + o.radius)
+            applyHit(state, f, o, { damage: 6, poise: 20, dmgMul: 1, melee: false, fromX: f.x, fromZ: f.z });
+        }
+      }
+    }
   } else {
     f.combatTimer += dt;
     if (f.combatTimer > RAGE.decayDelay) f.rage = Math.max(0, f.rage - RAGE.decayPerSec * dt);
@@ -585,9 +703,10 @@ function updateTimers(state: SimState, f: Fighter, dt: number): void {
   if (f.loadout.cls === "sorcerer") {
     if (f.sp < SORCERY.max) {
       f.spTimer += dt;
-      if (f.spTimer >= SORCERY.regenInterval) {
+      const interval = SORCERY.regenInterval * stats.skill.spRegenMul;
+      if (f.spTimer >= interval) {
         f.sp++;
-        f.spTimer -= SORCERY.regenInterval;
+        f.spTimer -= interval;
       }
     } else {
       f.spTimer = 0;

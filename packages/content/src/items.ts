@@ -1,5 +1,5 @@
 /** MVP hand items (PRD §3.4 / §6.4). */
-export type PlayerItemId = "sword" | "axe" | "greataxe" | "shield" | "staff" | "pistol";
+export type PlayerItemId = "sword" | "axe" | "greataxe" | "shield" | "staff" | "pistol" | "dagger" | "lute";
 /** Horde-only weapons (never sold, never equippable by players). */
 export type EnemyItemId =
   | "boneBlade"
@@ -10,7 +10,7 @@ export type EnemyItemId =
   | "dragonBite"
   | "dragonBreath";
 export type ItemId = PlayerItemId | EnemyItemId;
-export type ItemCategory = "melee" | "shield" | "focus" | "contraption";
+export type ItemCategory = "melee" | "shield" | "focus" | "contraption" | "instrument";
 
 interface Timed {
   windup: number;
@@ -173,6 +173,36 @@ export const ITEMS: Record<ItemId, ItemDef> = {
     },
   },
 
+  dagger: {
+    id: "dagger",
+    name: "Stabby McStabface",
+    flavor: "Small, quick, and deeply personal.",
+    category: "melee",
+    twoHanded: false,
+    blocksAsShield: false,
+    tap: { kind: "melee", damage: 7, poise: 6, reach: 1.1, windup: 0.22, active: 0.12, recovery: 0.22, stamina: 8 },
+    hold: { kind: "melee", damage: 15, poise: 14, reach: 1.2, windup: 0.5, active: 0.15, recovery: 0.4, stamina: 18 },
+  },
+  lute: {
+    id: "lute",
+    name: "The Lute of Emotional Damage",
+    flavor: "Tap to bonk. Hold to play a chord so bad it hurts. Physically.",
+    category: "instrument",
+    twoHanded: false,
+    blocksAsShield: false,
+    tap: { kind: "melee", damage: 6, poise: 8, reach: 1.3, ...L, windup: 0.3 },
+    hold: {
+      kind: "projectile",
+      damage: 11,
+      poise: 12,
+      speed: 18,
+      range: 16,
+      radius: 0.5,
+      windup: 0.55,
+      recovery: 0.4,
+      stamina: 22,
+    },
+  },
   // ---------------------------------------------------------- horde (enemy-only)
   boneBlade: {
     id: "boneBlade",

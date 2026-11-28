@@ -5,7 +5,6 @@ import {
   CLASSES,
   type ClassId,
   ITEM_IDS,
-  ITEMS,
   type ItemId,
   MAX_CHARACTERS,
   TRAITS,
@@ -83,7 +82,7 @@ export function resolveGear(
   const sets = gear.sets.map((s) =>
     s.map((k) => {
       const e = k ? byKey.get(k) : undefined;
-      if (!e || e.kind !== "item") return null;
+      if (e?.kind !== "item") return null;
       const base = e.base as ItemId;
       tiers[base] = Math.max(tiers[base] ?? 0, e.tier);
       return base;

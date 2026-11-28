@@ -39,6 +39,9 @@ export const PVP_REWARDS = {
 export const STARTER_ITEMS: Record<ClassId, readonly [ItemId, ItemId]> = {
   barbarian: ["axe", "sword"],
   sorcerer: ["staff", "sword"],
+  bard: ["lute", "dagger"],
+  paladin: ["sword", "shield"],
+  rogue: ["dagger", "dagger"],
 };
 
 export type ShopKind = "item" | "armor";
@@ -59,7 +62,7 @@ export function priceOf(kind: ShopKind, tier: number): number {
   return (kind === "armor" ? ARMOR_PRICES : WEAPON_PRICES)[tier] ?? 0;
 }
 
-const HAND_ITEMS: ItemId[] = ["sword", "axe", "greataxe", "shield", "staff", "pistol"];
+const HAND_ITEMS: ItemId[] = ["sword", "axe", "greataxe", "shield", "staff", "pistol", "dagger", "lute"];
 const WEIGHTS: ArmorWeight[] = ["light", "medium", "heavy"];
 
 /** Core stock: every item and armor weight at Iron and Steel. */

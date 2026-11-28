@@ -1,4 +1,4 @@
-import { BLOCK, DICE, POISE, RAGE } from "@edgewrath/content";
+import { BLOCK, DICE, INSPIRATION, PALADIN, POISE, RAGE, ROGUE, TICK_DT } from "@edgewrath/content";
 import { derivedStats, hasShield } from "./fighter.js";
 import { rand } from "./rng.js";
 import type { Fighter, SimState } from "./types.js";
@@ -38,12 +38,15 @@ export function rollD20(state: SimState, critChance: number): number {
 
 function addRage(f: Fighter, amount: number): void {
   if (f.loadout.enemy || f.loadout.cls !== "barbarian" || f.rageActive > 0) return;
+  amount *= derivedStats(f.loadout).skill.rageGainMul;
   f.rage = Math.min(RAGE.max, f.rage + amount);
 }
 
 export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hit: HitSpec): HitResult {
   if (target.hp <= 0 || !target.active || target.team === attacker.team) return "evaded";
-  if (target.dodge && target.dodge.t < 0.2) {
+  const def0 = derivedStats(target.loadout);
+  const iframes = def0.keystones.has("shadowstep") ? 0.35 : 0.2;
+  if (target.dodge && target.dodge.t < iframes) {
     state.events.push({ type: "evade", target: target.id });
     return "evaded";
   }
@@ -57,24 +60,55 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
     blocking = facingDot > 0;
   }
 
-  if (blocking && target.block <= BLOCK.parryWindow) {
+  if (blocking && target.block <= BLOCK.parryWindow + def0.skill.parryWindowAdd) {
     target.stats.parries++;
     state.events.push({ type: "parry", attacker: attacker.id, target: target.id, x: target.x, z: target.z });
     if (hit.melee) stagger(state, attacker, BLOCK.parryStagger);
+    // Rogue: a parry opens the sneak-attack window. Paladin Radiant Smite: parries refund a charge.
+    if (target.loadout.cls === "rogue") target.sneakT = ROGUE.sneakWindow + def0.skill.sneakWindowAdd;
+    if (def0.keystones.has("radiantSmite")) {
+      target.smite = Math.min(PALADIN.smiteCharges + def0.skill.smiteChargesAdd, target.smite + 1);
+    }
     return "parried";
   }
 
   const atk = derivedStats(attacker.loadout);
-  const def = derivedStats(target.loadout);
+  const def = def0;
   const roll = rollD20(state, atk.critChance);
   const crit = roll === 20;
-  let dmg = hit.damage * hit.dmgMul * (crit ? DICE.critMultiplier : 1);
+  let base = hit.damage;
+  // Paladin Smite: an armed charge adds flat damage to this hit.
+  if (attacker.smiteArmed && hit.damage > 0) {
+    const extra = PALADIN.smiteDamage + atk.skill.smiteDamageAdd;
+    base += extra;
+    attacker.smiteArmed = false;
+    state.events.push({ type: "smite", fighter: attacker.id, target: target.id, damage: extra });
+  }
+  let dmg = base * hit.dmgMul * (crit ? DICE.critMultiplier : 1);
+  // Bard Anthem.
+  if (attacker.anthem > 0) dmg *= INSPIRATION.anthemDamageMul;
+  // Paladin Avenger keystone.
+  if (atk.keystones.has("avenger") && attacker.hp < attacker.maxHp * 0.5) dmg *= 1.3;
+  // Rogue Sneak attack: right after a dodge/parry, or from behind.
+  if (attacker.loadout.cls === "rogue") {
+    const bx = attacker.x - target.x;
+    const bz = attacker.z - target.z;
+    const len = Math.hypot(bx, bz) || 1;
+    const behind = (Math.sin(target.face) * bx + Math.cos(target.face) * bz) / len < -ROGUE.behindDot;
+    if (attacker.sneakT > 0 || behind) {
+      dmg *= (atk.keystones.has("assassinate") ? 2 : ROGUE.sneakMul) + atk.skill.sneakDamageAdd;
+      state.events.push({ type: "sneak", fighter: attacker.id, target: target.id });
+    }
+  }
   dmg *= 1 - def.damageReduction;
   if (target.rageActive > 0) dmg *= 1 - RAGE.damageReduction;
   let poiseDmg = hit.poise * def.poiseDamageTakenMul;
 
   if (blocking) {
-    const b = hasShield(target) ? BLOCK.shield : BLOCK.weapon;
+    // Arcane Ward keystone: with 3+ Sorcery Points, any block counts as a shield block.
+    const ward = def.keystones.has("arcaneWard") && target.sp >= 3;
+    const b0 = hasShield(target) || ward ? BLOCK.shield : BLOCK.weapon;
+    const b = { ...b0, reduction: Math.min(0.95, b0.reduction + def.skill.blockReductionAdd) };
     const blocked = dmg * b.reduction;
     const cost = blocked * b.staminaPerDamage;
     if (target.stamina >= cost) {
@@ -101,6 +135,25 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
   addRage(attacker, dmg * RAGE.perDamageDealt);
   addRage(target, dmg * RAGE.perDamageTaken);
   if (dmg > 0) state.match.flawless[target.id] = 0;
+  // Bard: hits on the beat (120 BPM, ±100 ms) build Inspiration.
+  if (attacker.loadout.cls === "bard" && dmg > 0) {
+    const beat = 60 / INSPIRATION.bpm;
+    const t = (state.tick * TICK_DT) % beat;
+    const off = Math.min(t, beat - t);
+    const window = (INSPIRATION.window + atk.skill.inspirationWindowAdd) * (atk.keystones.has("metronome") ? 2 : 1);
+    if (off <= window && attacker.insp < INSPIRATION.max) {
+      attacker.insp++;
+      state.events.push({ type: "onBeat", fighter: attacker.id, insp: attacker.insp });
+    }
+  }
+  // Rogue poison.
+  if (attacker.loadout.cls === "rogue" && dmg > 0 && hit.melee) {
+    const tox = atk.keystones.has("toxicologist");
+    const dur = tox ? 5 : ROGUE.poisonDuration;
+    const stack = { dps: (ROGUE.poisonDamage + atk.skill.poisonDamageAdd) / dur, t: dur };
+    if (target.poison.length < (tox ? 3 : 1)) target.poison.push(stack);
+    else target.poison[0] = stack;
+  }
   // Horde blessings: Vampire Lite heals the attacker, Spicy sets the target on fire.
   for (const b of atk.blessings) {
     if (b.healPerHit && dmg > 0 && attacker.hp > 0) {
@@ -128,8 +181,11 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
     z: target.z,
   });
 
-  target.poise -= poiseDmg;
+  // Juggernaut keystone: raging grants double poise and no staggers.
+  const jugg = def.keystones.has("juggernaut") && target.rageActive > 0;
+  target.poise -= jugg ? poiseDmg / 2 : poiseDmg;
   target.poiseTimer = POISE.regenDelay;
+  if (jugg && target.poise <= 0) target.poise = 1;
   if (target.poise <= 0) {
     target.poise = target.maxPoise;
     stagger(state, target, POISE.staggerDuration);

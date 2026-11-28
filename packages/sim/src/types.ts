@@ -32,6 +32,10 @@ export interface FighterLoadout {
   blessings?: BlessingId[];
   /** Horde enemies: stats come from the enemy definition instead of the class. */
   enemy?: EnemyId;
+  /** Allocated skill-tree node ids (PRD §3.3). */
+  skills?: string[];
+  /** Ranked: item and armor base stats are normalized to Steel tier (gems/mythic bonuses stay). */
+  ranked?: boolean;
 }
 
 export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan";
@@ -127,6 +131,23 @@ export interface Fighter {
   spTimer: number;
   metamagic: Metamagic;
   maxStamina: number;
+  /** Bard: Inspiration (0–5) and Anthem time left. */
+  insp: number;
+  anthem: number;
+  /** Paladin: Smite charges, whether one is armed for the next hit, Lay on Hands used this round. */
+  smite: number;
+  smiteArmed: boolean;
+  layUsed: boolean;
+  /** Rogue: sneak-attack window after dodging/parrying, smoke cooldown, poison stacks on this fighter. */
+  sneakT: number;
+  smokeCd: number;
+  poison: { dps: number; t: number }[];
+  /** Seconds this fighter can't lock on (smoke bomb). */
+  lockout: number;
+  /** Ability-button hold timer (-1 idle, -2 consumed) for tap/hold class abilities. */
+  abilityHold: number;
+  /** Barbarian Totem keystone pulse timer. */
+  pulseT: number;
   /** Seconds left in a taunt emote (no attacking or blocking). */
   taunt: number;
   tauntCd: number;
@@ -224,6 +245,15 @@ export type SimEvent =
   | { type: "drop"; material: MaterialId; count: number }
   | { type: "heal"; fighter: number; amount: number }
   | { type: "runEnd"; wave: number }
+  | { type: "onBeat"; fighter: number; insp: number }
+  | { type: "mockery"; fighter: number; target: number; interrupted: boolean }
+  | { type: "anthem"; fighter: number }
+  | { type: "smiteArmed"; fighter: number; armed: boolean }
+  | { type: "smite"; fighter: number; target: number; damage: number }
+  | { type: "layOnHands"; fighter: number; amount: number }
+  | { type: "smoke"; fighter: number; x: number; z: number }
+  | { type: "sneak"; fighter: number; target: number }
+  | { type: "shockwave"; fighter: number; x: number; z: number }
   | { type: "roundStart"; round: number }
   | { type: "roundEnd"; winner: number }
   | { type: "matchEnd"; winner: number };

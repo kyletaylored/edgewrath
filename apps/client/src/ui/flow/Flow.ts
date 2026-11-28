@@ -691,7 +691,7 @@ export class Flow {
 
     const label = (k: string | null) => {
       const e = entry(k);
-      if (!e || e.kind !== "item") return `<i>✋</i><span>Empty hand</span>`;
+      if (e?.kind !== "item") return `<i>✋</i><span>Empty hand</span>`;
       return `<i>${ITEM_ICON[e.base as ItemId]}</i><span>${tierLabel(e.tier)} ${esc(ITEMS[e.base as ItemId].name)}</span>`;
     };
 

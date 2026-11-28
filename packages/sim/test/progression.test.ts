@@ -7,7 +7,7 @@ const target = () => loadout("sorcerer", "light", [[null, "staff"]]);
 
 function firstHit(events: SimState["events"]) {
   const h = events.find((e) => e.type === "hit");
-  if (!h || h.type !== "hit") throw new Error("no hit");
+  if (h?.type !== "hit") throw new Error("no hit");
   return h;
 }
 

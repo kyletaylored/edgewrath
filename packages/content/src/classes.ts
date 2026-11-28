@@ -1,7 +1,7 @@
 import type { ArmorChoice } from "./armor.js";
 import type { ItemCategory, ItemId } from "./items.js";
 
-export type ClassId = "barbarian" | "sorcerer";
+export type ClassId = "barbarian" | "sorcerer" | "bard" | "paladin" | "rogue";
 
 export type HandSet = readonly [ItemId | null, ItemId | null];
 
@@ -42,6 +42,41 @@ export const SORCERY = {
   twinSpread: (8 * Math.PI) / 180,
 } as const;
 
+/** Bard: Inspiration (0–5), built by landing hits on the music's beat (PRD §6.5). */
+export const INSPIRATION = {
+  max: 5,
+  bpm: 120,
+  /** ±seconds around a beat that count as "on beat". */
+  window: 0.1,
+  mockeryCost: 2,
+  mockeryRange: 12,
+  anthemCost: 3,
+  anthemDuration: 6,
+  anthemDamageMul: 1.2,
+} as const;
+
+/** Paladin: Smite charges, Lay on Hands and an aura (PRD §6.5). */
+export const PALADIN = {
+  smiteCharges: 3,
+  smiteDamage: 15,
+  layOnHands: 25,
+  auraRadius: 3,
+  auraDamageReduction: 0.1,
+} as const;
+
+/** Rogue: Sneak attack, smoke bomb and poison (PRD §6.5). */
+export const ROGUE = {
+  sneakMul: 1.5,
+  sneakWindow: 1,
+  /** cos(angle) between the target's facing and the hit direction above which a hit is "from behind". */
+  behindDot: 0.35,
+  smokeCooldown: 12,
+  smokeRadius: 8,
+  smokeLockout: 2,
+  poisonDamage: 6,
+  poisonDuration: 3,
+} as const;
+
 export const CLASSES: Record<ClassId, ClassDef> = {
   barbarian: {
     id: "barbarian",
@@ -70,6 +105,51 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       ["shield", "staff"],
       ["pistol", "staff"],
       ["greataxe", "greataxe"],
+    ],
+    defaultArmor: "light",
+  },
+  bard: {
+    id: "bard",
+    name: "Bard",
+    tagline: "Plays to the beat. Fights to the beat. Won't stop talking.",
+    maxHp: 95,
+    proficientArmor: ["none", "light"],
+    proficientCategories: ["instrument", "melee"],
+    defaultSets: [
+      ["dagger", "lute"],
+      ["shield", "lute"],
+      ["pistol", "lute"],
+      ["sword", "dagger"],
+    ],
+    defaultArmor: "light",
+  },
+  paladin: {
+    id: "paladin",
+    name: "Paladin",
+    tagline: "Righteous, armored, and slightly too pleased with itself.",
+    maxHp: 110,
+    proficientArmor: ["medium", "heavy"],
+    proficientCategories: ["melee", "shield"],
+    defaultSets: [
+      ["shield", "sword"],
+      ["greataxe", "greataxe"],
+      ["shield", "axe"],
+      ["pistol", "sword"],
+    ],
+    defaultArmor: "heavy",
+  },
+  rogue: {
+    id: "rogue",
+    name: "Rogue",
+    tagline: "Was behind you the whole time. Rude, but effective.",
+    maxHp: 90,
+    proficientArmor: ["none", "light"],
+    proficientCategories: ["melee"],
+    defaultSets: [
+      ["dagger", "dagger"],
+      ["dagger", "sword"],
+      ["pistol", "dagger"],
+      ["shield", "dagger"],
     ],
     defaultArmor: "light",
   },

@@ -5,12 +5,16 @@ import {
   type BlessingDef,
   BODY_RADIUS,
   CLASSES,
+  combineSkillMods,
   DICE,
   ENEMIES,
   ITEMS,
   type ItemDef,
+  type Keystone,
   MYTHIC,
+  PALADIN,
   PROFICIENCY_PENALTY,
+  type SkillMods,
   SORCERY,
   STAMINA,
   TIER_ARMOR_DR_BONUS,
@@ -38,6 +42,26 @@ export interface DerivedStats {
   mods: TraitMods;
   blessings: BlessingDef[];
   burnImmune: boolean;
+  skill: Required<SkillMods>;
+  keystones: Set<Keystone>;
+}
+
+const skillCache = new Map<string, ReturnType<typeof combineSkillMods>>();
+/** Skill-tree modifiers for a loadout (memoized by allocation). */
+export function skillsOf(loadout: FighterLoadout): ReturnType<typeof combineSkillMods> {
+  const key = loadout.skills?.join(",") ?? "";
+  let v = skillCache.get(key);
+  if (!v) {
+    v = combineSkillMods(loadout.skills ?? []);
+    if (skillCache.size > 500) skillCache.clear();
+    skillCache.set(key, v);
+  }
+  return v;
+}
+
+/** Ranked normalizes every base stat to Steel tier (PRD §6.9). */
+export function effectiveTier(loadout: FighterLoadout, tier: number | undefined): number {
+  return loadout.ranked ? 1 : (tier ?? 0);
 }
 
 export function traitMods(loadout: FighterLoadout): TraitMods {
@@ -56,7 +80,12 @@ export function derivedStats(loadout: FighterLoadout): DerivedStats {
   if (loadout.armor === "none") {
     damageReduction = loadout.cls === "barbarian" ? UNARMORED_BARBARIAN_REDUCTION : 0;
   } else {
-    damageReduction += (loadout.armorTier ?? 0) * TIER_ARMOR_DR_BONUS;
+    damageReduction += effectiveTier(loadout, loadout.armorTier) * TIER_ARMOR_DR_BONUS;
+  }
+  const { mods: sk, keystones } = skillsOf(loadout);
+  damageReduction += sk.damageReductionAdd;
+  if (loadout.cls === "paladin") {
+    damageReduction += keystones.has("bulwark") ? 0.25 : PALADIN.auraDamageReduction + sk.auraReductionAdd;
   }
   const mods = traitMods(loadout);
   const blessings = (loadout.blessings ?? []).map((b) => BLESSINGS[b]);
@@ -67,7 +96,8 @@ export function derivedStats(loadout: FighterLoadout): DerivedStats {
   let speedMul = weight.moveSpeedMul;
   let regenMul = weight.staminaRegenMul;
   if (mythic) {
-    damageReduction += (mythic.tier - (loadout.armorTier ?? 0)) * TIER_ARMOR_DR_BONUS;
+    // Ranked keeps mythic set bonuses but not the mythic tier's base protection.
+    if (!loadout.ranked) damageReduction += (mythic.tier - (loadout.armorTier ?? 0)) * TIER_ARMOR_DR_BONUS;
     speedMul = 1 - (1 - speedMul) * (1 - mythic.penaltyReduction);
     if (regenMul < 1) regenMul = 1 - (1 - regenMul) * (1 - mythic.penaltyReduction);
   }
@@ -78,21 +108,27 @@ export function derivedStats(loadout: FighterLoadout): DerivedStats {
       regenMul *
       (armorProficient ? 1 : NON_PROFICIENT_ARMOR_REGEN) *
       (mods.staminaRegenMul ?? 1) *
-      bless("staminaRegenMul"),
-    critChance: mods.critChance ?? DICE.critChance,
+      bless("staminaRegenMul") *
+      sk.staminaRegenMul,
+    critChance: (mods.critChance ?? DICE.critChance) + sk.critChanceAdd,
     armorProficient,
-    moveSpeedMul: speedMul * (mods.moveSpeedMul ?? 1),
-    dodgeDistanceMul: (mods.dodgeDistanceMul ?? 1) * bless("dodgeDistanceMul"),
-    damageMul: (mods.damageMul ?? 1) * bless("damageMul"),
+    moveSpeedMul: speedMul * (mods.moveSpeedMul ?? 1) * sk.moveSpeedMul * (keystones.has("bulwark") ? 0.9 : 1),
+    dodgeDistanceMul: (mods.dodgeDistanceMul ?? 1) * bless("dodgeDistanceMul") * sk.dodgeDistanceMul,
+    damageMul: (mods.damageMul ?? 1) * bless("damageMul") * sk.damageMul,
     poiseDamageTakenMul: mods.poiseDamageTakenMul ?? 1,
-    maxPoise: Math.round(weight.poise * (mods.poiseMul ?? 1)),
-    maxStamina: Math.round(STAMINA.max * (mods.maxStaminaMul ?? 1)),
+    maxPoise: Math.round(weight.poise * (mods.poiseMul ?? 1) * sk.poiseMul),
+    maxStamina: Math.round(STAMINA.max * (mods.maxStaminaMul ?? 1) + sk.maxStaminaAdd),
     maxHp: Math.round(
-      (CLASSES[loadout.cls].maxHp + (mods.maxHpAdd ?? 0)) * bless("maxHpMul") * (mythic ? mythic.setBonus.maxHpMul : 1),
+      (CLASSES[loadout.cls].maxHp + (mods.maxHpAdd ?? 0) + sk.maxHpAdd) *
+        bless("maxHpMul") *
+        (mythic ? mythic.setBonus.maxHpMul : 1) *
+        (keystones.has("glassArcanist") ? 0.8 : 1),
     ),
     mods,
     blessings,
     burnImmune: !!mythic?.setBonus.burnImmune,
+    skill: sk,
+    keystones,
   };
 }
 
@@ -115,6 +151,8 @@ function enemyStats(loadout: FighterLoadout): DerivedStats {
     mods: {},
     blessings: [],
     burnImmune: e.id === "dragon",
+    skill: combineSkillMods([]).mods,
+    keystones: new Set(),
   };
 }
 
@@ -126,8 +164,11 @@ export function itemProficient(loadout: FighterLoadout, item: ItemDef): boolean 
 
 /** Damage/stamina multipliers for using an item: proficiency, metal tier and trait. */
 export function proficiencyMuls(loadout: FighterLoadout, item: ItemDef): { dmg: number; stamina: number } {
-  const tier = 1 + (loadout.tiers?.[item.id] ?? 0) * TIER_DAMAGE_BONUS;
-  const trait = loadout.enemy ? 1 : derivedStats(loadout).damageMul;
+  const tier = 1 + effectiveTier(loadout, loadout.tiers?.[item.id]) * TIER_DAMAGE_BONUS;
+  const d = loadout.enemy ? null : derivedStats(loadout);
+  // Glass Arcanist keystone: spells (focus items) +35%.
+  const spell = d?.keystones.has("glassArcanist") && item.category === "focus" ? 1.35 : 1;
+  const trait = (d?.damageMul ?? 1) * spell;
   return itemProficient(loadout, item)
     ? { dmg: tier * trait, stamina: 1 }
     : { dmg: PROFICIENCY_PENALTY.damageMul * tier * trait, stamina: PROFICIENCY_PENALTY.staminaMul };
@@ -198,6 +239,17 @@ export function createFighter(id: number, loadout: FighterLoadout, team = 0): Fi
     spTimer: 0,
     metamagic: "none",
     maxStamina: STAMINA.max,
+    insp: 0,
+    anthem: 0,
+    smite: 0,
+    smiteArmed: false,
+    layUsed: false,
+    sneakT: 0,
+    smokeCd: 0,
+    poison: [],
+    lockout: 0,
+    abilityHold: -1,
+    pulseT: 0,
     taunt: 0,
     tauntCd: 0,
     stats: { damageDealt: 0, hitsLanded: 0, parries: 0, crits: 0 },
@@ -231,7 +283,19 @@ export function resetFighterForRound(f: Fighter): void {
   f.rage = 0;
   f.rageActive = 0;
   f.combatTimer = 99;
-  f.sp = f.loadout.cls === "sorcerer" ? SORCERY.start : 0;
+  const sk = skillsOf(f.loadout).mods;
+  f.sp = f.loadout.cls === "sorcerer" ? Math.min(SORCERY.max, SORCERY.start + sk.spStartAdd) : 0;
+  f.insp = 0;
+  f.anthem = 0;
+  f.smite = f.loadout.cls === "paladin" ? PALADIN.smiteCharges + sk.smiteChargesAdd : 0;
+  f.smiteArmed = false;
+  f.layUsed = false;
+  f.sneakT = 0;
+  f.smokeCd = 0;
+  f.poison = [];
+  f.lockout = 0;
+  f.abilityHold = -1;
+  f.pulseT = 0;
   f.spTimer = 0;
   f.metamagic = "none";
   f.taunt = 0;

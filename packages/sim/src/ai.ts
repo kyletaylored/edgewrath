@@ -124,6 +124,28 @@ export function aiInput(ai: AiState, state: SimState, me: number, dt: number): I
   ai.think = 0.35 + rand(ai) * 0.6;
   if (rand(ai) < 0.2) ai.strafe = -ai.strafe;
 
+  // Class abilities. Tap = press for one tick; hold = keep the button down past the hold threshold.
+  const cls = f.loadout.cls;
+  const holdAbility = () => {
+    ai.holdButton = BTN.ABILITY;
+    ai.holdLeft = HOLD_THRESHOLD + 0.05;
+    out.buttons |= BTN.ABILITY;
+    return out;
+  };
+  if (cls === "bard" && f.insp >= 3 && rand(ai) < 0.35) return holdAbility();
+  if (cls === "bard" && f.insp >= 2 && foe.action && foe.action.t < foe.action.windup && dist < 10 && rand(ai) < 0.6) {
+    out.buttons |= BTN.ABILITY;
+    return out;
+  }
+  if (cls === "paladin" && f.hp < f.maxHp * 0.45 && !f.layUsed) return holdAbility();
+  if (cls === "paladin" && f.smite > 0 && !f.smiteArmed && dist < 3 && rand(ai) < 0.5) {
+    out.buttons |= BTN.ABILITY;
+    return out;
+  }
+  if (cls === "rogue" && f.smokeCd <= 0 && f.hp < f.maxHp * 0.5 && rand(ai) < 0.3) {
+    out.buttons |= BTN.ABILITY;
+    return out;
+  }
   if (f.loadout.cls === "barbarian" && f.rage >= RAGE.max) {
     out.buttons |= BTN.ABILITY;
     return out;

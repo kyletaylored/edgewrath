@@ -349,13 +349,13 @@ export function validateLoadout(raw: unknown, stash: StashRow[]): StoredLoadout 
   const pickItem = (v: unknown): StashRow | null => {
     if (v === null || v === undefined || v === "") return null;
     const s = typeof v === "string" ? byId.get(v) : undefined;
-    if (!s || s.kind !== "item") throw new GameError(400, "Loadout references an item you don't own.");
+    if (s?.kind !== "item") throw new GameError(400, "Loadout references an item you don't own.");
     return s;
   };
   let armor: string | null = null;
   if (r.armor !== null && r.armor !== undefined && r.armor !== "") {
     const s = typeof r.armor === "string" ? byId.get(r.armor) : undefined;
-    if (!s || s.kind !== "armor") throw new GameError(400, "Loadout references armor you don't own.");
+    if (s?.kind !== "armor") throw new GameError(400, "Loadout references armor you don't own.");
     armor = s.id;
   }
   if (!Array.isArray(r.sets) || r.sets.length !== 4) throw new GameError(400, "Loadout needs exactly 4 sets.");
@@ -382,7 +382,7 @@ export function resolveLoadout(
   const sets = stored.sets.map((set) =>
     set.map((id) => {
       const s = id ? byId.get(id) : undefined;
-      if (!s || s.kind !== "item" || !(s.base in ITEMS)) return null;
+      if (s?.kind !== "item" || !(s.base in ITEMS)) return null;
       const base = s.base as ItemId;
       tiers[base] = Math.max(tiers[base] ?? 0, s.tier);
       return base;
@@ -426,7 +426,7 @@ export async function buy(db: D1Database, accountId: string, sku: string, now = 
       )
       .bind(id, accountId, entry.kind, entry.base, entry.tier, entry.price, now),
   ]);
-  if (!debit || debit.meta.changes !== 1) throw new GameError(402, "Not enough gold.");
+  if (debit?.meta.changes !== 1) throw new GameError(402, "Not enough gold.");
   return {
     id,
     account_id: accountId,
@@ -618,7 +618,7 @@ export async function recordHordeRun(db: D1Database, r: HordeRecord, now = Date.
       .prepare("UPDATE characters SET level = ?, xp = ? WHERE id = ? AND account_id = ? AND changes() = 1")
       .bind(next.level, next.xp, r.characterId, r.accountId),
   ]);
-  if (!ins || ins.meta.changes !== 1) return null; // already recorded
+  if (ins?.meta.changes !== 1) return null; // already recorded
   return { gold, xp, level: next.level, wave: r.wave, drops: r.drops };
 }
 
@@ -657,7 +657,7 @@ export async function craftMythic(
       )
       .bind(id, accountId, weight, m.cost.gold, now, recipe),
   ]);
-  if (!debit || debit.meta.changes !== 1)
+  if (debit?.meta.changes !== 1)
     throw new GameError(402, `Needs ${m.cost.dragonscale} ${m.name} and ${m.cost.gold} gold.`);
   return {
     id,
