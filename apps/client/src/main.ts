@@ -22,7 +22,8 @@ import { Hud } from "./ui/Hud.js";
 import { Popups } from "./ui/Popups.js";
 import { mountSoundControl } from "./ui/SoundControl.js";
 
-if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOKEN) {
+// Off on localhost so dev servers and e2e runs don't send sessions.
+if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOKEN && environment() !== "local") {
   datadogRum.init({
     applicationId: import.meta.env.VITE_DD_APPLICATION_ID || "",
     clientToken: import.meta.env.VITE_DD_CLIENT_TOKEN || "",

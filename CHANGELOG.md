@@ -15,8 +15,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 - Datadog Real User Monitoring in the client (views, interactions, resources, long tasks, 20% session replay with
   inputs masked), including WebSocket connection tracking for the matchmaker, match rooms and horde runs. Socket
-  URLs are reported without their query string, so guest ids stay out. Only turns on when the build has
-  `VITE_DD_APPLICATION_ID` and `VITE_DD_CLIENT_TOKEN` set.
+  URLs are reported without their query string, so guest ids stay out. The app ID and client token live in
+  `apps/client/.env`, and RUM stays off on localhost.
 
 ## [0.8.1] - 2026-11-28
 
