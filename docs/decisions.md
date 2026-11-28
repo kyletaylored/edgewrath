@@ -127,6 +127,41 @@ in-game debug overlay.
   attract-mode demo using the same sim. All screens share one spatial focus-navigation layer, so they work with
   mouse, keyboard (arrows / Enter / Esc) and gamepad (D-pad or stick / A / B).
 
+## M3: accounts and economy
+
+- **D-050** Iron is the starter tier and is sold in the core stock (weapons 40, armor 80). The PRD prices only
+  Steel and up. Core stock is Iron and Steel of every item and armor weight. The daily rotation is 4 Silversteel or
+  Starmetal items, seeded by UTC day number, so every Worker agrees without coordination. `shop_rotation` is
+  reserved for hand-curated overrides.
+- **D-051** The stash holds item *instances* (kind, base, tier, price paid). Loadouts reference stash ids. The sim
+  receives a resolved loadout: item ids, the best tier per equipped item type, the armor weight and tier, the
+  trait and the tint. Clients can never claim tiers or traits (`sanitizeLoadout` strips them). The `MatchRoom`
+  resolves gear from D1 for signed-in players.
+- **D-052** Selling deletes the instance and credits `floor(price_paid × 50%)` in one atomic batch. Starter kits
+  cost 0, so they sell for 0 (no gold from deleting characters). A sold item that was equipped just drops out of
+  that loadout.
+- **D-053** Rewards are paid only by the `MatchRoom`, through `@edgewrath/db.recordMatch`. It is idempotent per
+  (match, account) via `match_rewards`. A forfeiting player gets nothing. If both slots are the same account,
+  nothing is paid. Guests can play online but earn nothing. Level-ups apply `100 × level` XP per level, capped
+  at 20.
+- **D-054** `/api/*` reaches `edgewrath-api` through a service binding from `edgewrath-realtime`, so the client,
+  API and WebSockets share one origin and one HttpOnly `SameSite=Lax` session cookie. State-changing requests
+  must have a same-origin `Origin` header. Sessions are random 256-bit tokens, stored only as SHA-256 hashes,
+  valid for 30 days.
+- **D-055** Dev login (`?devUser=<name>` or the main-menu field) is enabled only when `ENVIRONMENT` is `dev`,
+  `local` or `test`. Discord OAuth (`identify` scope) is fully implemented. It turns on once
+  `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are set as secrets on `edgewrath-api`.
+- **D-056** Without a session the game runs in guest mode: local saves, every item at Iron, offline modes, and
+  unrewarded online play.
+- **D-057** New code is shared server logic in `packages/db` (not in the PRD's layout). It is used by both
+  Workers, so the economy rules exist once.
+- **D-058** All Workers use compatibility date `2026-08-15`. That is the newest date the
+  `@cloudflare/vitest-pool-workers@0.23` runtime supports, so tests and production run the same way.
+- **D-059** Traits are part of the sim: HP, stamina, regen, poise, poise damage taken, speed, dodge distance,
+  damage, crit chance, and the Loudmouth taunt. Their cosmetic halves are client-side: Lucky's fumble animation
+  also plays on rolls of 2–3, and a Loudmouth's opponent sees their resource bar. Taunting (T / Y / △) is a 1.2 s
+  emote anyone can do.
+
 ## M1 acceptance status
 
 | Criterion                                                                                     | Status                                                                                                                                         |

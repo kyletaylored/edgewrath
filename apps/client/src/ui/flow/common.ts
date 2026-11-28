@@ -1,16 +1,20 @@
 import {
   ARMOR_NAMES,
-  ARMOR_WEIGHTS,
   type ArmorChoice,
   CLASSES,
   type ClassId,
   ITEMS,
   type ItemAction,
   type ItemDef,
+  type ItemId,
   PROFICIENCY_PENALTY,
   STAMINA,
-  UNARMORED_BARBARIAN_REDUCTION,
+  TIER_ARMOR_DR_BONUS,
+  TIER_DAMAGE_BONUS,
+  TIERS,
+  type TraitId,
 } from "@edgewrath/content";
+import { derivedStats, type FighterLoadout } from "@edgewrath/sim";
 
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -25,35 +29,31 @@ export function statBar(label: string, value: number, max: number, text: string)
   return `<div class="statrow"><span>${label}</span><div class="sbar"><i style="width:${pct}%"></i></div><b>${text}</b></div>`;
 }
 
-export function armorStats(cls: ClassId, armor: ArmorChoice) {
-  const w = armor === "none" ? ARMOR_WEIGHTS.light : ARMOR_WEIGHTS[armor];
-  const proficient = CLASSES[cls].proficientArmor.includes(armor);
-  const dr = armor === "none" ? (cls === "barbarian" ? UNARMORED_BARBARIAN_REDUCTION : 0) : w.damageReduction;
-  return {
-    name: ARMOR_NAMES[armor],
-    weight: armor === "none" ? "None" : w.name,
-    speed: w.moveSpeedMul,
-    regen: w.staminaRegenMul * (proficient ? 1 : 0.8),
-    poise: w.poise,
-    dr,
-    dodge: w.dodge,
-    dodgeDistance: w.dodgeDistance,
-    proficient,
-  };
+/** Team colors (appearance tint). */
+export const TINTS = ["#3373e6", "#e64d33", "#3fae5a", "#c9a227", "#8a4fd8", "#2bb3b3", "#e0609e", "#6b6b6b"];
+
+export const TIER_CLASS = ["iron", "steel", "silver", "star"];
+
+export function tierLabel(tier: number): string {
+  return `<span class="tier t${tier}">${TIERS[tier] ?? "Iron"}</span>`;
 }
 
-/** Base stats panel for a class wearing a given armor. */
-export function baseStatsHtml(cls: ClassId, armor: ArmorChoice): string {
-  const c = CLASSES[cls];
-  const a = armorStats(cls, armor);
+/** Base stats panel, computed with the sim's own derivedStats so it always matches gameplay. */
+export function baseStatsHtml(loadout: FighterLoadout): string {
+  const d = derivedStats(loadout);
   return [
-    statBar("Health", c.maxHp, 130, `${c.maxHp}`),
-    statBar("Stamina", STAMINA.max, 120, `${STAMINA.max} · ${Math.round(STAMINA.regenPerSec * a.regen)}/s`),
-    statBar("Poise", a.poise, 80, `${a.poise}`),
-    statBar("Speed", a.speed * 5, 5.2, `${(a.speed * 5).toFixed(1)} m/s`),
-    statBar("Armor", a.dr * 100, 40, `${Math.round(a.dr * 100)}%`),
-    `<div class="statrow"><span>Dodge</span><b class="wide">${a.dodge} · ${a.dodgeDistance} m</b></div>`,
+    statBar("Health", d.maxHp, 140, `${d.maxHp}`),
+    statBar("Stamina", d.maxStamina, 125, `${d.maxStamina} · ${Math.round(STAMINA.regenPerSec * d.staminaRegenMul)}/s`),
+    statBar("Poise", d.maxPoise, 95, `${d.maxPoise}`),
+    statBar("Speed", d.moveSpeedMul * 5, 5.2, `${(d.moveSpeedMul * 5).toFixed(1)} m/s`),
+    statBar("Armor", d.damageReduction * 100, 50, `${Math.round(d.damageReduction * 100)}%`),
+    `<div class="statrow"><span>Dodge</span><b class="wide">${d.weight.dodge} · ${(d.weight.dodgeDistance * d.dodgeDistanceMul).toFixed(1)} m</b></div>`,
+    `<div class="statrow"><span>Crit</span><b class="wide">${Math.round(d.critChance * 100)}% (Nat 20)</b></div>`,
   ].join("");
+}
+
+export function baseLoadout(cls: ClassId, armor: ArmorChoice, trait?: TraitId): FighterLoadout {
+  return { cls, armor, sets: [...CLASSES[cls].defaultSets], trait };
 }
 
 export function itemProficient(cls: ClassId, item: ItemDef): boolean {
@@ -79,25 +79,32 @@ function actionLine(label: string, a: ItemAction, mul: number): string {
 
 const CATEGORY_LABEL = { melee: "Melee weapon", shield: "Shield", focus: "Focus", contraption: "Contraption" };
 
-export function itemCardHtml(id: keyof typeof ITEMS, cls: ClassId): string {
+export function itemName(id: ItemId, tier = 0): string {
+  return `${TIERS[tier] ?? "Iron"} ${ITEMS[id].name}`;
+}
+
+export function itemCardHtml(id: ItemId, cls: ClassId, tier = 0, extra = ""): string {
   const it = ITEMS[id];
   const prof = itemProficient(cls, it);
-  const mul = prof ? 1 : PROFICIENCY_PENALTY.damageMul;
+  const mul = (prof ? 1 : PROFICIENCY_PENALTY.damageMul) * (1 + tier * TIER_DAMAGE_BONUS);
   const tag =
     it.category === "contraption" ? "Classless" : prof ? "Proficient" : "Not proficient (−25% dmg, +20% stamina)";
   return `<div class="itemcard">
     <h3>${esc(it.name)}</h3>
-    <div class="tags"><span>${CATEGORY_LABEL[it.category]}</span><span>${it.twoHanded ? "Two-handed" : "One-handed"}</span>
+    <div class="tags">${tierLabel(tier)}<span>${CATEGORY_LABEL[it.category]}</span><span>${it.twoHanded ? "Two-handed" : "One-handed"}</span>
       <span class="${prof ? "good" : "bad"}">${tag}</span></div>
     <p class="flavor">${esc(it.flavor)}</p>
     <table>${actionLine("Tap", it.tap, mul)}${actionLine("Hold", it.hold, mul)}</table>
+    ${tier > 0 ? `<p class="note">${TIERS[tier]}: +${tier * 10}% damage.</p>` : ""}
     ${it.ammo ? `<p class="note">${it.ammo.magazine}-round magazine · ${it.ammo.perRound} rounds per round · ${it.ammo.reload} s reload</p>` : ""}
     ${it.blocksAsShield ? `<p class="note">Blocks 90% of damage (weapons block 60%).</p>` : ""}
+    ${extra}
   </div>`;
 }
 
-export function armorCardHtml(armor: ArmorChoice, cls: ClassId): string {
-  const a = armorStats(cls, armor);
+export function armorCardHtml(armor: ArmorChoice, cls: ClassId, tier = 0, extra = ""): string {
+  const d = derivedStats({ cls, armor, sets: [], armorTier: tier });
+  const proficient = CLASSES[cls].proficientArmor.includes(armor);
   const desc: Record<ArmorChoice, string> = {
     none: "Nothing but confidence. Barbarians get unarmored defense; everyone else gets a draft.",
     light: "Comfortable, breathable, deeply unfashionable. Rolls are long and stamina flows freely.",
@@ -105,19 +112,21 @@ export function armorCardHtml(armor: ArmorChoice, cls: ClassId): string {
     heavy: "Clanks loudly. Shrugs off hits and turns dodges into shoulder-checks.",
   };
   return `<div class="itemcard">
-    <h3>${esc(a.name)}</h3>
-    <div class="tags"><span>${a.weight} armor</span><span class="${a.proficient ? "good" : "bad"}">${a.proficient ? "Proficient" : "Not proficient (−20% stamina regen)"}</span></div>
+    <h3>${esc(ARMOR_NAMES[armor].replace(/^Iron /, ""))}</h3>
+    <div class="tags">${armor === "none" ? "" : tierLabel(tier)}<span>${armor === "none" ? "No" : d.weight.name} armor</span><span class="${proficient ? "good" : "bad"}">${proficient ? "Proficient" : "Not proficient (−20% stamina regen)"}</span></div>
     <p class="flavor">${desc[armor]}</p>
     <table>
-      <tr><th>Speed</th><td>${Math.round(a.speed * 100)}%</td><th>Poise</th><td>${a.poise}</td></tr>
-      <tr><th>Reduction</th><td>${Math.round(a.dr * 100)}%</td><th>Regen</th><td>${Math.round(a.regen * 100)}%</td></tr>
-      <tr><th>Dodge</th><td colspan="3">${a.dodge}, ${a.dodgeDistance} m</td></tr>
+      <tr><th>Speed</th><td>${Math.round(d.moveSpeedMul * 100)}%</td><th>Poise</th><td>${d.maxPoise}</td></tr>
+      <tr><th>Reduction</th><td>${Math.round(d.damageReduction * 100)}%</td><th>Regen</th><td>${Math.round(d.staminaRegenMul * 100)}%</td></tr>
+      <tr><th>Dodge</th><td colspan="3">${d.weight.dodge}, ${d.weight.dodgeDistance} m</td></tr>
     </table>
+    ${tier > 0 ? `<p class="note">${TIERS[tier]}: +${Math.round(tier * TIER_ARMOR_DR_BONUS * 100)}% damage reduction.</p>` : ""}
+    ${extra}
   </div>`;
 }
 
 /** Small inline glyphs per item so slots read at a glance (no third-party icon art). */
-export const ITEM_ICON: Record<keyof typeof ITEMS, string> = {
+export const ITEM_ICON: Record<ItemId, string> = {
   sword: "🗡️",
   axe: "🪓",
   greataxe: "⚒️",

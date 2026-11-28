@@ -14,11 +14,17 @@ import { CameraRig, type Pose } from "../render/CameraRig.js";
 import { FighterView } from "../render/FighterView.js";
 import { Fx } from "../render/Fx.js";
 import { World } from "../render/World.js";
+import { TINTS as TINT_HEX } from "../ui/flow/common.js";
 import type { Hud } from "../ui/Hud.js";
 import type { Popups } from "../ui/Popups.js";
 import type { GameMode, RenderFrame } from "./types.js";
 
 const TINTS = [new Color3(0.2, 0.45, 0.9), new Color3(0.9, 0.3, 0.2)];
+
+function tintOf(loadout: FighterLoadout, fallback: number): Color3 {
+  const hex = loadout.tint !== undefined ? TINT_HEX[loadout.tint] : undefined;
+  return hex ? Color3.FromHexString(hex) : (TINTS[fallback] ?? new Color3(1, 1, 1));
+}
 const MAX_CATCHUP_TICKS = 8;
 
 export interface SessionCallbacks {
@@ -157,14 +163,14 @@ export class Session {
   showCharacter(loadout: FighterLoadout, setIndex = 0, side: "left" | "right" | "center" = "right"): void {
     if (this.game || this.demo) this.stop();
     this.input.enabled = false;
-    const key = `${loadout.cls}:${loadout.armor}`;
+    const key = `${loadout.cls}:${loadout.armor}:${loadout.tint ?? 0}`;
     if (this.preview && this.preview.key !== key) this.clearPreview();
     if (!this.preview) {
       const fighter = createFighter(0, loadout);
       fighter.hp = fighter.maxHp;
       this.preview = {
         fighter,
-        view: new FighterView(this.world.scene, this.world.shadows, fighter, TINTS[0] ?? new Color3(1, 1, 1)),
+        view: new FighterView(this.world.scene, this.world.shadows, fighter, tintOf(loadout, 0)),
         key,
         turn: 0.35,
         showcase: 1.2,
@@ -279,12 +285,17 @@ export class Session {
       this.views.length !== frame.fighters.length ||
       this.views.some((v, i) => {
         const f = frame.fighters[i];
-        return !f || v.fighter.loadout.cls !== f.loadout.cls || v.fighter.loadout.armor !== f.loadout.armor;
+        return (
+          !f ||
+          v.fighter.loadout.cls !== f.loadout.cls ||
+          v.fighter.loadout.armor !== f.loadout.armor ||
+          v.fighter.loadout.tint !== f.loadout.tint
+        );
       });
     if (!needsRebuild) return;
     for (const v of this.views) v.dispose();
     this.views = frame.fighters.map(
-      (f, i) => new FighterView(this.world.scene, this.world.shadows, f, TINTS[i] ?? new Color3(1, 1, 1)),
+      (f, i) => new FighterView(this.world.scene, this.world.shadows, f, tintOf(f.loadout, i)),
     );
   }
 
@@ -376,7 +387,8 @@ export class Session {
         if (me && myPose) {
           const locked = me.lockTarget >= 0 && foePose ? foePose : null;
           this.rig.update(dt, myPose, locked, this.paused ? 0 : snap.lookX, this.paused ? 0 : snap.lookY);
-          this.hud.update(dt, me, foe, frame.match, game.showFoeResource);
+          // Loudmouth's flaw: the opponent sees your resource meter.
+          this.hud.update(dt, me, foe, frame.match, game.showFoeResource || foe?.loadout.trait === "loudmouth");
           this.hud.setReticle(locked ? this.project(locked.x, 1.3, locked.z) : null);
         }
         this.phaseAnnouncements(frame);
@@ -427,7 +439,9 @@ export class Session {
         const tp = this.poseOf(frame, e.target);
         const pos = tp ? this.project(tp.x, 2.3, tp.z) : null;
         if (pos) this.popups.roll(pos.x, pos.y, e.roll, e.damage, e.blocked);
-        if (e.fumble) this.views[e.attacker]?.playFumble();
+        // Lucky's flaw: the (cosmetic) fumble animation plays 3× as often (rolls 1–3).
+        const lucky = frame.fighters[e.attacker]?.loadout.trait === "lucky";
+        if (e.fumble || (lucky && !e.crit && e.roll <= 3)) this.views[e.attacker]?.playFumble();
         this.views[e.target]?.flinch();
         if (e.crit) this.rig.addShake(e.target === frame.localId ? 0.35 : 0.2);
         else if (e.target === frame.localId) this.rig.addShake(0.08);

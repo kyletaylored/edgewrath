@@ -13,6 +13,8 @@ export interface FighterLoadout {
   tiers?: Partial<Record<ItemId, number>>;
   /** Metal tier of the worn armor set. */
   armorTier?: number;
+  /** Cosmetic team color index (0-7). Ignored by the sim. */
+  tint?: number;
 }
 
 export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan";

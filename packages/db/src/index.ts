@@ -336,7 +336,7 @@ export function validateLoadout(raw: unknown, stash: StashRow[]): StoredLoadout 
 
 /** Turn a stored character into the sim's FighterLoadout (the authoritative source of tiers and traits). */
 export function resolveLoadout(
-  c: Pick<CharacterRow, "class" | "trait" | "loadout">,
+  c: Pick<CharacterRow, "class" | "trait" | "loadout"> & { appearance?: string },
   stash: StashRow[],
 ): FighterLoadout {
   const byId = new Map(stash.map((s) => [s.id, s]));
@@ -360,6 +360,7 @@ export function resolveLoadout(
     trait: c.trait,
     tiers,
     armorTier: armorRow?.tier ?? 0,
+    tint: c.appearance ? ((JSON.parse(c.appearance) as Appearance).tint ?? 0) : 0,
   };
 }
 

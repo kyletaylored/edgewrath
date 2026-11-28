@@ -40,11 +40,11 @@ test("splash → new character → gear → mode wizard → match", async ({ pag
   // Gear: put heavy armor on and a greataxe in set 1.
   await expect(page.locator(".equip-panel")).toBeVisible();
   await page.click(".gslot[data-slot=armor]");
-  await page.click('.inv[data-armor="heavy"]');
+  await page.click('.inv[data-armor="armor:heavy"]');
   await page.click('.gslot[data-hand="1"]');
-  await page.click('.inv[data-item="greataxe"]');
+  await page.click('.inv[data-item="item:greataxe"]');
   await expect(page.locator('.gslot[data-hand="0"]')).toContainText("The Overcompensator");
-  await page.hover('.inv[data-item="greataxe"]');
+  await page.hover('.inv[data-item="item:greataxe"]');
   await expect(page.locator(".detail")).toContainText("Not proficient");
   await page.click("#gr-save");
 

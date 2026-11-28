@@ -110,7 +110,8 @@ export function sanitizeLoadout(raw: unknown): FighterLoadout | null {
     sets.push([pick(s[0]), pick(s[1])]);
   }
   // Traits and metal tiers are never accepted from clients: the server resolves them from D1.
-  return { cls: r.cls as ClassId, armor: r.armor as ArmorChoice, sets };
+  const tint = typeof r.tint === "number" && Number.isInteger(r.tint) ? Math.max(0, Math.min(7, r.tint)) : undefined;
+  return { cls: r.cls as ClassId, armor: r.armor as ArmorChoice, sets, ...(tint === undefined ? {} : { tint }) };
 }
 
 export function decodeClient(raw: string): ClientMessage | null {

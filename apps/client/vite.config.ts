@@ -6,7 +6,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/parties": { target: "http://localhost:8787", ws: true },
-      "/mm": { target: "http://localhost:8787" },
+      "/api": { target: "http://localhost:8787" },
     },
   },
   build: {

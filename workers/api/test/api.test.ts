@@ -38,6 +38,7 @@ async function newCharacter(cookie: string, cls = "barbarian", armor = "light") 
 describe("auth", () => {
   it("rejects anonymous requests and accepts a dev login", async () => {
     expect((await SELF.fetch(`${BASE}/api/me`)).status).toBe(401);
+    expect(await (await SELF.fetch(`${BASE}/api/session`)).json()).toEqual({ me: null });
     const cookie = await login("alice");
     const me = (await (await api(cookie, "/api/me")).json()) as { wallet: { gold: number }; account: { name: string } };
     expect(me.account.name).toBe("alice (dev)");

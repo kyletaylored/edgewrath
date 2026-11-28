@@ -201,6 +201,12 @@ async function route(req: Request, env: Env): Promise<Response> {
 
   if (path === "/api/shop" && method === "GET") return json(shopToday());
 
+  // Anonymous-friendly session probe: 200 with { me: null } instead of a 401 for guests.
+  if (path === "/api/session" && method === "GET") {
+    const acct = await accountFromRequest(env.DB, req);
+    return json({ me: acct ? await me(env, acct) : null });
+  }
+
   // ---------------------------------------------------------- authenticated
   const account = await accountFromRequest(env.DB, req);
   if (!account) throw new GameError(401, "Not signed in.");

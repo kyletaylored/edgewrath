@@ -1,0 +1,99 @@
+import type { ArmorChoice, ClassId, ShopEntry, TraitId } from "@edgewrath/content";
+import type { FighterLoadout } from "@edgewrath/sim";
+
+/** Typed client for edgewrath-api (same origin, cookie session). */
+
+export interface StoredLoadout {
+  armor: string | null;
+  sets: [string | null, string | null][];
+}
+
+export interface ServerCharacter {
+  id: string;
+  slot: number;
+  name: string;
+  cls: ClassId;
+  trait: TraitId;
+  appearance: { tint: number };
+  level: number;
+  xp: number;
+  xpToNext: number;
+  wins: number;
+  losses: number;
+  loadout: StoredLoadout;
+  resolved: FighterLoadout;
+}
+
+export interface StashItem {
+  id: string;
+  kind: "item" | "armor";
+  base: string;
+  tier: number;
+  sellPrice: number;
+}
+
+export interface Me {
+  account: { id: string; name: string; avatar: string | null };
+  wallet: { gold: number; materials: Record<string, number> };
+  characters: ServerCharacter[];
+  stash: StashItem[];
+}
+
+export interface ShopListing {
+  core: ShopEntry[];
+  rotation: ShopEntry[];
+  refreshAt: number;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    /* non-JSON (e.g. vite dev without the API) */
+  }
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? `HTTP ${res.status}`);
+  if (data === null) throw new ApiError(503, "API unavailable");
+  return data as T;
+}
+
+export const api = {
+  config: () => call<{ discord: boolean; devLogin: boolean }>("/api/config"),
+  me: () => call<Me>("/api/me"),
+  session: () => call<{ me: Me | null }>("/api/session"),
+  devLogin: (name: string) => call<Me>("/api/auth/dev", { method: "POST", body: JSON.stringify({ name }) }),
+  logout: () => call<{ ok: true }>("/api/auth/logout", { method: "POST", body: "{}" }),
+  createCharacter: (c: {
+    name: string;
+    cls: ClassId;
+    trait: TraitId;
+    armor: ArmorChoice;
+    appearance: { tint: number };
+  }) => call<{ character: ServerCharacter; me: Me }>("/api/characters", { method: "POST", body: JSON.stringify(c) }),
+  saveLoadout: (id: string, loadout: StoredLoadout) =>
+    call<{ character: ServerCharacter }>(`/api/characters/${id}/loadout`, {
+      method: "PUT",
+      body: JSON.stringify(loadout),
+    }),
+  deleteCharacter: (id: string) => call<Me>(`/api/characters/${id}`, { method: "DELETE" }),
+  shop: () => call<ShopListing>("/api/shop"),
+  buy: (sku: string) =>
+    call<{ item: StashItem; wallet: Me["wallet"] }>("/api/shop/buy", { method: "POST", body: JSON.stringify({ sku }) }),
+  sell: (id: string) =>
+    call<{ gold: number; wallet: Me["wallet"] }>(`/api/stash/${id}/sell`, { method: "POST", body: "{}" }),
+};

@@ -1,42 +1,49 @@
 import {
   ARMOR_CHOICES,
-  ARMOR_NAMES,
   type ArmorChoice,
+  type ArmorWeight,
   CLASS_IDS,
   CLASS_LORE,
   CLASSES,
   type ClassId,
-  ITEM_IDS,
   ITEMS,
   type ItemId,
   randomName,
+  type ShopEntry,
+  TIERS,
+  TRAIT_IDS,
+  TRAITS,
+  type TraitId,
 } from "@edgewrath/content";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
 import { LocalGame } from "../../game/LocalGame.js";
 import type { Session } from "../../game/Session.js";
 import type { InputManager } from "../../input/InputManager.js";
 import { prompt } from "../../input/prompts.js";
+import { ApiError, api, type ShopListing } from "../../profile/api.js";
 import {
-  type CharacterProfile,
-  deleteProfile,
-  lastProfile,
-  listProfiles,
-  loadoutOf,
+  type Account,
+  type CharacterView,
+  type GearState,
+  type InvEntry,
   MAX_SLOTS,
-  newProfile,
-  saveProfile,
-} from "../../profile/profiles.js";
+  resolveGear,
+} from "../../profile/roster.js";
 import { showDialog } from "../dialog.js";
 import { FocusNav } from "../nav.js";
 import {
   ARMOR_ICON,
   armorCardHtml,
+  baseLoadout,
   baseStatsHtml,
   esc,
   ITEM_ICON,
   itemCardHtml,
+  itemName,
   itemProficient,
   pips,
+  TINTS,
+  tierLabel,
 } from "./common.js";
 
 export type MatchSetup =
@@ -49,7 +56,8 @@ export interface FlowDeps {
   root: HTMLElement;
   input: InputManager;
   session: Session;
-  play(profile: CharacterProfile, setup: MatchSetup): void;
+  account: Account;
+  play(character: CharacterView, setup: MatchSetup): void;
 }
 
 type ModeId = MatchSetup["mode"] | "horde";
@@ -78,7 +86,11 @@ const MODES: { id: ModeId; title: string; tag: string; text: string; bullets: st
     title: "Online Duel",
     tag: "Online · Room code",
     text: "Share a room code with a friend and fight through the authoritative server. Same code, same arena.",
-    bullets: ["Server-authoritative combat", "Prediction + interpolation netcode", "Netcode overlay with F3"],
+    bullets: [
+      "Server-authoritative combat",
+      "Signed in: earn gold and XP (win 50 / loss 20)",
+      "Netcode overlay with F3",
+    ],
   },
   {
     id: "quick",
@@ -112,9 +124,33 @@ const TIPS = [
   "Tip: Barbarians with no armor get unarmored defense. Commit to the bit.",
 ];
 
+const SHOPKEEPER = {
+  name: "Bartholomew Gristle",
+  title: "Purveyor of Pointy Things",
+  greet: [
+    "Welcome, welcome! Everything's 100% legal in at least one kingdom.",
+    "Ah, a customer! Or a very convincing mimic. Either way: browse.",
+    "No refunds. Well — half refunds. I'm not a monster.",
+  ],
+  buy: [
+    "Excellent choice. I was going to sell that to a goblin.",
+    "Pleasure doing business! Mostly mine.",
+    "It's yours. Please stab responsibly.",
+  ],
+  broke: ["Your purse says no. Loudly.", "I accept gold, not compliments. Though keep those coming."],
+  sell: [
+    "Half price, as is tradition. Ancient, binding, profitable tradition.",
+    "I'll give it a loving home. Then sell it.",
+  ],
+};
+
+const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)] as T;
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 type Slot = { kind: "armor" } | { kind: "hand"; set: number; hand: 0 | 1 };
 
-/** The front-end: splash → start menu → characters → gear → mode wizard → match. */
+/** The front-end: splash → start menu → characters → gear / shop → mode wizard → match. */
 export class Flow {
   private nav: FocusNav | null = null;
   private teardown: (() => void)[] = [];
@@ -124,6 +160,10 @@ export class Flow {
 
   private get root(): HTMLElement {
     return this.deps.root;
+  }
+
+  private get roster() {
+    return this.deps.account.roster;
   }
 
   private mount(cls: string, html: string, opts: ConstructorParameters<typeof FocusNav>[2] = {}): HTMLElement {
@@ -160,6 +200,10 @@ export class Flow {
     for (const el of this.root.querySelectorAll<HTMLElement>(sel)) el.addEventListener(type, (e) => fn(e, el));
   }
 
+  private loadoutOf(c: CharacterView, gear: GearState = c.gear): FighterLoadout {
+    return resolveGear(c, gear, this.roster.inventory());
+  }
+
   /** Attract-mode demo behind menus, restarted only when the matchup changes. */
   private demo(key: string, a: FighterLoadout, b: FighterLoadout, aiA: AiMode, aiB: AiMode): void {
     if (key === this.demoKey && this.deps.session.isDemo) return;
@@ -182,12 +226,63 @@ export class Flow {
   }
 
   private attract(): void {
-    const l = (c: ClassId): FighterLoadout => ({
-      cls: c,
-      armor: CLASSES[c].defaultArmor,
-      sets: [...CLASSES[c].defaultSets],
+    const l = (c: ClassId, tint: number): FighterLoadout => ({ ...baseLoadout(c, CLASSES[c].defaultArmor), tint });
+    this.demo("attract", l("barbarian", 0), l("sorcerer", 1), "brawler", "sparring");
+  }
+
+  private toast(text: string, kind: "ok" | "bad" = "ok"): void {
+    const t = document.createElement("div");
+    t.className = `toast ${kind}`;
+    t.textContent = text;
+    this.root.appendChild(t);
+    window.setTimeout(() => t.remove(), 2600);
+  }
+
+  // ------------------------------------------------------------ account chip
+
+  private accountChip(): string {
+    const a = this.deps.account;
+    if (a.me) {
+      const avatar = a.me.account.avatar
+        ? `<img src="${esc(a.me.account.avatar)}" alt="" />`
+        : `<span class="av">${esc(a.me.account.name[0] ?? "?")}</span>`;
+      return `<div class="acct">${avatar}<div><b>${esc(a.me.account.name)}</b><small>🪙 ${a.me.wallet.gold} gold</small></div><button id="ac-out" class="mini">Sign out</button></div>`;
+    }
+    if (!a.config.online)
+      return `<div class="acct guest"><div><b>Guest</b><small>Offline · local saves only</small></div></div>`;
+    const discord = a.config.discord
+      ? `<button id="ac-discord" class="mini discord">Sign in with Discord</button>`
+      : `<small class="dim">Discord sign-in not configured</small>`;
+    const dev = a.config.devLogin
+      ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
+      : "";
+    return `<div class="acct guest"><div><b>Guest</b><small>Sign in to keep gold, XP and gear</small></div>${discord}${dev}</div>`;
+  }
+
+  private bindAccountChip(after: () => void): void {
+    const a = this.deps.account;
+    this.on("#ac-out", "click", async () => {
+      await a.logout();
+      after();
     });
-    this.demo("attract", l("barbarian"), l("sorcerer"), "brawler", "sparring");
+    this.on("#ac-discord", "click", () => {
+      location.href = "/api/auth/discord";
+    });
+    const dev = this.root.querySelector<HTMLInputElement>("#ac-dev");
+    const go = async () => {
+      const name = dev?.value.trim() ?? "";
+      if (!name) return dev?.focus();
+      try {
+        await a.devLogin(name);
+        after();
+      } catch (e) {
+        this.toast((e as Error).message, "bad");
+      }
+    };
+    this.on("#ac-devgo", "click", () => void go());
+    dev?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") void go();
+    });
   }
 
   // ------------------------------------------------------------ splash
@@ -202,7 +297,7 @@ export class Flow {
         <p class="tagline">Roll initiative. Then roll everything else.</p>
         <p class="press">Press any key or button</p>
       </div>
-      <footer>Prototype · M1 + M2 · Made with open-source everything</footer>`,
+      <footer>Prototype · M1–M3 · Made with open-source everything</footer>`,
     );
     let done = false;
     const go = () => {
@@ -221,7 +316,7 @@ export class Flow {
     const poll = () => {
       const pads = navigator.getGamepads?.() ?? [];
       if (pads.some((p) => p?.buttons.some((b) => b.pressed))) {
-        this.deps.input.padEdges(); // swallow the press so the menu doesn't activate it
+        this.deps.input.padEdges();
         go();
         return;
       }
@@ -238,32 +333,38 @@ export class Flow {
 
   mainMenu(message?: string): void {
     this.attract();
-    const last = lastProfile();
-    const count = listProfiles().length;
+    const roster = this.roster;
+    const last = roster.last();
+    const count = roster.list().length;
+    const signedIn = roster.mode === "account";
     const tip = TIPS[Math.floor(Math.random() * TIPS.length)] ?? "";
     this.mount(
       "main",
-      `<div class="main-col">
+      `${this.accountChip()}
+      <div class="main-col">
         <h1 class="logo small">Edge<span>Wrath</span></h1>
         ${message ? `<p class="msg">${esc(message)}</p>` : ""}
         <nav class="main-menu">
           ${
             last
-              ? `<button id="mm-continue" class="big primary"><span>Continue</span><small>${esc(last.name)} · ${CLASSES[last.cls].name}</small></button>`
+              ? `<button id="mm-continue" class="big primary"><span>Continue</span><small>${esc(last.name)} · ${CLASSES[last.cls].name}${signedIn ? ` · Lv ${last.level}` : ""}</small></button>`
               : ""
           }
           <button id="mm-new" class="big ${last ? "" : "primary"}" ${count >= MAX_SLOTS ? "disabled" : ""}><span>New Character</span><small>${count >= MAX_SLOTS ? "All 5 slots are full" : "Create a fighter from scratch"}</small></button>
-          <button id="mm-load" class="big" ${count === 0 ? "disabled" : ""}><span>Load Character</span><small>${count} / ${MAX_SLOTS} slots used</small></button>
+          <button id="mm-load" class="big" ${count === 0 ? "disabled" : ""}><span>Load Character</span><small>${count} / ${MAX_SLOTS} slots used${signedIn ? " · saved to your account" : " · saved in this browser"}</small></button>
+          <button id="mm-shop" class="big" ${signedIn ? "" : "disabled"}><span>Shop & Stash</span><small>${signedIn ? `${this.deps.account.me?.wallet.gold ?? 0} gold to spend` : "Sign in to buy and sell gear"}</small></button>
           <button id="mm-controls" class="big"><span>Controls</span><small>Mouse/keyboard & gamepad</small></button>
         </nav>
       </div>
       <p class="tip">${esc(tip)}</p>`,
     );
+    this.bindAccountChip(() => this.mainMenu());
     this.on("#mm-continue", "click", () => last && this.wizard(last));
     this.on("#mm-new", "click", () => this.create());
     this.on("#mm-load", "click", () => this.load());
+    this.on("#mm-shop", "click", () => void this.shop(() => this.mainMenu()));
     this.on("#mm-controls", "click", () => this.controls());
-    this.nav?.focusFirst("button:not([disabled])");
+    this.nav?.focusFirst(".main-menu button:not([disabled])");
   }
 
   private controls(): void {
@@ -277,6 +378,7 @@ export class Flow {
       ["Dodge", prompt(d, "dodge")],
       ["Lock-on", prompt(d, "lock")],
       ["Item set 1–4", prompt(d, "swap")],
+      ["Taunt", prompt(d, "taunt")],
       ["Pause", prompt(d, "pause")],
     ];
     this.unmount();
@@ -293,27 +395,27 @@ export class Flow {
   // ------------------------------------------------------------ load
 
   load(selectedId?: string): void {
-    const list = listProfiles();
+    const list = this.roster.list();
     if (list.length === 0) {
       this.mainMenu();
       return;
     }
     const sel = list.find((p) => p.id === selectedId) ?? list[0];
     if (!sel) return;
-    this.character(loadoutOf(sel), 0, "right");
+    const signedIn = this.roster.mode === "account";
+    this.character(this.loadoutOf(sel), 0, "right");
     const slots = Array.from({ length: MAX_SLOTS }, (_, i) => list[i] ?? null);
-    const date = (t: number) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
     this.mount(
       "load panel-left",
       `<section class="panel">
-        <header><h2>Load Character</h2><p>${list.length} of ${MAX_SLOTS} slots</p></header>
+        <header><h2>Load Character</h2><p>${list.length} of ${MAX_SLOTS} slots · ${signedIn ? "account" : "this browser"}</p></header>
         <div class="slots">
           ${slots
             .map((p, i) =>
               p
                 ? `<button class="slot ${p.id === sel.id ? "selected" : ""}" data-id="${p.id}">
-                    <span class="cls ${p.cls}">${CLASSES[p.cls].name[0]}</span>
-                    <span class="who"><b>${esc(p.name)}</b><small>${CLASSES[p.cls].name} · ${p.wins}W ${p.losses}L · ${date(p.lastPlayed)}</small></span>
+                    <span class="cls ${p.cls}" style="box-shadow: inset 0 -4px 0 ${TINTS[p.tint] ?? TINTS[0]}">${CLASSES[p.cls].name[0]}</span>
+                    <span class="who"><b>${esc(p.name)}</b><small>${CLASSES[p.cls].name}${signedIn ? ` · Lv ${p.level}` : ""}${p.trait ? ` · ${TRAITS[p.trait].name}` : ""} · ${p.wins}W ${p.losses}L</small></span>
                   </button>`
                 : `<button class="slot empty" data-new="${i}"><span class="cls">+</span><span class="who"><b>Empty slot</b><small>Create a new character</small></span></button>`,
             )
@@ -331,16 +433,20 @@ export class Flow {
     this.on(".slot[data-id]", "click", (_e, el) => this.load(el.dataset.id));
     this.on(".slot[data-id]", "focus", (_e, el) => {
       const p = list.find((x) => x.id === el.dataset.id);
-      if (p) this.character(loadoutOf(p), 0, "right");
+      if (p) this.character(this.loadoutOf(p), 0, "right");
     });
     this.on(".slot[data-new]", "click", () => this.create());
     this.on("#ld-play", "click", () => this.wizard(sel));
     this.on("#ld-gear", "click", () => this.gear(sel, () => this.load(sel.id)));
     this.on("#ld-back", "click", () => this.mainMenu());
-    this.on("#ld-delete", "click", (_e, el) => {
+    this.on("#ld-delete", "click", async (_e, el) => {
       if (el.dataset.armed) {
-        deleteProfile(sel.id);
-        this.load();
+        try {
+          await this.roster.remove(sel.id);
+          this.load();
+        } catch (e) {
+          this.toast((e as Error).message, "bad");
+        }
         return;
       }
       el.dataset.armed = "1";
@@ -351,45 +457,58 @@ export class Flow {
 
   // ------------------------------------------------------------ create
 
-  create(cls: ClassId = "barbarian", name = randomName()): void {
-    let current: ClassId = cls;
-    let currentName = name;
+  create(state?: { cls: ClassId; name: string; trait: TraitId; armor: ArmorChoice; tint: number }): void {
+    const st = state ?? {
+      cls: "barbarian" as ClassId,
+      name: randomName(),
+      trait: "gymRat" as TraitId,
+      armor: CLASSES.barbarian.defaultArmor,
+      tint: 0,
+    };
     const locked = [
       { name: "Bard", text: "Inspiration on the beat" },
       { name: "Paladin", text: "Smites and self-heals" },
       { name: "Rogue", text: "Sneak attacks & smoke" },
     ];
+    const signedIn = this.roster.mode === "account";
     const render = () => {
-      const c = CLASSES[current];
-      const lore = CLASS_LORE[current];
-      this.character({ cls: current, armor: c.defaultArmor, sets: [...c.defaultSets] }, 0, "right");
+      const c = CLASSES[st.cls];
+      const lore = CLASS_LORE[st.cls];
+      this.character({ ...baseLoadout(st.cls, st.armor, st.trait), tint: st.tint }, 0, "right");
       const detail = this.root.querySelector<HTMLElement>(".class-detail");
-      if (!detail) return;
-      const r = lore.ratings;
-      detail.innerHTML = `
-        <h3>${c.name} <small>${esc(c.tagline)}</small></h3>
-        <p class="desc">${esc(lore.description)}</p>
-        <div class="cols">
-          <div>
-            <h4>Base stats <small>(starter armor: ${c.defaultArmor === "none" ? "none" : c.defaultArmor})</small></h4>
-            ${baseStatsHtml(current, c.defaultArmor)}
-          </div>
-          <div>
-            <h4>Playstyle</h4>
-            <div class="ratings">
-              <div><span>Offense</span>${pips(r.offense)}</div>
-              <div><span>Defense</span>${pips(r.defense)}</div>
-              <div><span>Range</span>${pips(r.range)}</div>
-              <div><span>Mobility</span>${pips(r.mobility)}</div>
-              <div><span>Difficulty</span>${pips(r.difficulty)}</div>
+      if (detail) {
+        const r = lore.ratings;
+        detail.innerHTML = `
+          <h3>${c.name} <small>${esc(c.tagline)}</small></h3>
+          <p class="desc">${esc(lore.description)}</p>
+          <div class="cols">
+            <div>
+              <h4>Base stats <small>(with trait & armor)</small></h4>
+              ${baseStatsHtml(baseLoadout(st.cls, st.armor, st.trait))}
             </div>
-            <h4>${esc(lore.resource.name)}</h4>
-            <p class="small">${esc(lore.resource.text)}</p>
-            <ul>${lore.playstyle.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
-          </div>
-        </div>`;
-      for (const b of this.root.querySelectorAll<HTMLElement>(".class-card[data-cls]"))
-        b.classList.toggle("selected", b.dataset.cls === current);
+            <div>
+              <h4>Playstyle</h4>
+              <div class="ratings">
+                <div><span>Offense</span>${pips(r.offense)}</div>
+                <div><span>Defense</span>${pips(r.defense)}</div>
+                <div><span>Range</span>${pips(r.range)}</div>
+                <div><span>Mobility</span>${pips(r.mobility)}</div>
+                <div><span>Difficulty</span>${pips(r.difficulty)}</div>
+              </div>
+              <h4>${esc(lore.resource.name)}</h4>
+              <p class="small">${esc(lore.resource.text)}</p>
+              <ul>${lore.playstyle.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+            </div>
+          </div>`;
+      }
+      const sel = (selector: string, attr: string, val: string) => {
+        for (const b of this.root.querySelectorAll<HTMLElement>(selector))
+          b.classList.toggle("selected", b.dataset[attr] === val);
+      };
+      sel(".class-card[data-cls]", "cls", st.cls);
+      sel(".trait", "trait", st.trait);
+      sel(".chip[data-armor]", "armor", st.armor);
+      sel(".swatch", "tint", String(st.tint));
     };
     this.mount(
       "create panel-left",
@@ -408,8 +527,21 @@ export class Flow {
             .join("")}
         </div>
         <div class="class-detail"></div>
+        <h4>Trait <small>— one perk, one flaw, permanent</small></h4>
+        <div class="trait-grid">${TRAIT_IDS.map(
+          (t) =>
+            `<button class="trait" data-trait="${t}"><b>${TRAITS[t].name}</b><span class="good">${esc(TRAITS[t].perk)}</span><span class="bad">${esc(TRAITS[t].flaw)}</span></button>`,
+        ).join("")}</div>
+        <div class="cr-row">
+          <div><h4>Starting armor <small>(free Iron set${signedIn ? " in your stash" : ""})</small></h4>
+            <div class="chip-row">${ARMOR_CHOICES.map((a) => `<button class="chip" data-armor="${a}">${ARMOR_ICON[a]} ${a}</button>`).join("")}</div></div>
+          <div><h4>Colors</h4><div class="swatches">${TINTS.map(
+            (c, i) =>
+              `<button class="swatch" data-tint="${i}" style="background:${c}" aria-label="Color ${i + 1}"></button>`,
+          ).join("")}</div></div>
+        </div>
         <label class="name-row">Name
-          <span><input id="cr-name" type="text" maxlength="32" value="${esc(currentName)}" spellcheck="false" />
+          <span><input id="cr-name" type="text" maxlength="32" value="${esc(st.name)}" spellcheck="false" />
           <button id="cr-dice" title="Random name" aria-label="Random name">🎲</button></span>
         </label>
         <div class="actions">
@@ -419,129 +551,169 @@ export class Flow {
       </section>`,
       { onBack: () => this.mainMenu() },
     );
-    const pick = (_e: Event, el: HTMLElement) => {
+    const pickClass = (_e: Event, el: HTMLElement) => {
       const id = el.dataset.cls as ClassId | undefined;
-      if (id && id !== current) {
-        current = id;
+      if (id && id !== st.cls) {
+        st.cls = id;
+        st.armor = CLASSES[id].defaultArmor;
         render();
       }
     };
-    this.on(".class-card[data-cls]", "click", pick);
-    this.on(".class-card[data-cls]", "focus", pick);
-    this.on(".class-card[data-cls]", "mouseenter", pick);
+    this.on(".class-card[data-cls]", "click", pickClass);
+    this.on(".class-card[data-cls]", "focus", pickClass);
+    this.on(".trait", "click", (_e, el) => {
+      st.trait = el.dataset.trait as TraitId;
+      render();
+    });
+    this.on(".chip[data-armor]", "click", (_e, el) => {
+      st.armor = el.dataset.armor as ArmorChoice;
+      render();
+    });
+    this.on(".swatch", "click", (_e, el) => {
+      st.tint = Number(el.dataset.tint);
+      render();
+    });
     const input = this.root.querySelector<HTMLInputElement>("#cr-name");
     input?.addEventListener("input", () => {
-      currentName = input.value;
+      st.name = input.value;
     });
     this.on("#cr-dice", "click", () => {
-      currentName = randomName();
-      if (input) input.value = currentName;
+      st.name = randomName();
+      if (input) input.value = st.name;
     });
     this.on("#cr-back", "click", () => this.mainMenu());
-    this.on("#cr-next", "click", () => {
-      const nm = currentName.trim().replace(/\s+/g, " ").slice(0, 32);
+    this.on("#cr-next", "click", async (_e, el) => {
+      const nm = st.name.trim().replace(/\s+/g, " ").slice(0, 32);
       if (!nm) {
         input?.classList.add("invalid");
         input?.focus();
         return;
       }
-      const p = newProfile(current, nm);
-      saveProfile(p);
-      this.gear(p, () => this.create(current, nm), true);
+      (el as HTMLButtonElement).disabled = true;
+      try {
+        const c = await this.roster.create({ name: nm, cls: st.cls, trait: st.trait, armor: st.armor, tint: st.tint });
+        this.gear(c, () => this.create({ ...st, name: nm }), true);
+      } catch (e) {
+        (el as HTMLButtonElement).disabled = false;
+        this.toast((e as Error).message, "bad");
+      }
     });
     render();
-    this.nav?.focusFirst(`.class-card[data-cls="${current}"]`);
+    this.nav?.focusFirst(`.class-card[data-cls="${st.cls}"]`);
   }
 
   // ------------------------------------------------------------ gear
 
-  gear(profile: CharacterProfile, back: () => void, isNew = false): void {
-    const p: CharacterProfile = { ...profile, sets: profile.sets.map((s) => [s[0], s[1]] as const) };
+  gear(profile: CharacterView, back: () => void, isNew = false): void {
+    const gear: GearState = { armor: profile.gear.armor, sets: profile.gear.sets.map((s) => [s[0], s[1]]) };
     let slot: Slot = { kind: "hand", set: 0, hand: 1 };
     let setIndex = 0;
-    let detailFor: { kind: "item"; id: ItemId } | { kind: "armor"; id: ArmorChoice } | null = null;
+    let detailKey: string | null = null;
+    const signedIn = this.roster.mode === "account";
 
-    const equip = (id: ItemId | null) => {
+    const inv = () => this.roster.inventory();
+    const entry = (k: string | null) => (k ? inv().find((e) => e.key === k) : undefined);
+    const twoHanded = (k: string | null) => {
+      const e = entry(k);
+      return !!e && e.kind === "item" && ITEMS[e.base as ItemId].twoHanded;
+    };
+
+    const equip = (key: string | null) => {
       const s = slot.kind === "hand" ? slot : { kind: "hand" as const, set: setIndex, hand: 1 as const };
-      const set = [...(p.sets[s.set] ?? [null, null])] as [ItemId | null, ItemId | null];
-      const item = id ? ITEMS[id] : null;
+      const set = [...(gear.sets[s.set] ?? [null, null])] as [string | null, string | null];
       const other: 0 | 1 = s.hand === 0 ? 1 : 0;
-      if (item?.twoHanded) {
-        set[0] = id;
-        set[1] = id;
+      if (key && twoHanded(key)) {
+        set[0] = key;
+        set[1] = key;
       } else {
-        set[s.hand] = id;
-        const o = set[other];
-        if (o && ITEMS[o].twoHanded) set[other] = null; // a 1H item displaces a two-hander
+        set[s.hand] = key;
+        if (twoHanded(set[other])) set[other] = null;
       }
-      p.sets[s.set] = set;
+      gear.sets[s.set] = set;
       slot = s;
     };
 
-    const label = (id: ItemId | null) =>
-      id ? `<i>${ITEM_ICON[id]}</i><span>${esc(ITEMS[id].name)}</span>` : `<i>✋</i><span>Empty hand</span>`;
+    const label = (k: string | null) => {
+      const e = entry(k);
+      if (!e || e.kind !== "item") return `<i>✋</i><span>Empty hand</span>`;
+      return `<i>${ITEM_ICON[e.base as ItemId]}</i><span>${tierLabel(e.tier)} ${esc(ITEMS[e.base as ItemId].name)}</span>`;
+    };
+
+    const card = (e: InvEntry) =>
+      e.kind === "item"
+        ? itemCardHtml(e.base as ItemId, profile.cls, e.tier)
+        : armorCardHtml(e.base as ArmorChoice, profile.cls, e.tier);
 
     const render = (focusKey?: string) => {
       const key = focusKey ?? (document.activeElement as HTMLElement | null)?.dataset.key;
-      const set = p.sets[setIndex] ?? [null, null];
+      const set = gear.sets[setIndex] ?? [null, null];
       const isSel = (s: Slot) =>
         slot.kind === s.kind &&
         (s.kind === "armor" || (slot.kind === "hand" && slot.hand === s.hand && slot.set === s.set));
-      const handSlot = (hand: 0 | 1) => {
-        const id = set[hand];
-        const two = id && ITEMS[id].twoHanded;
-        return `<button class="gslot ${isSel({ kind: "hand", set: setIndex, hand }) ? "selected" : ""} ${two ? "two" : ""}" data-key="slot-${hand}" data-hand="${hand}">
-          <em>${hand === 0 ? "Left hand" : "Right hand"} · ${prompt(this.deps.input.device, hand === 0 ? "left" : "right")}</em>${label(id)}</button>`;
-      };
+      const handSlot = (hand: 0 | 1) =>
+        `<button class="gslot ${isSel({ kind: "hand", set: setIndex, hand }) ? "selected" : ""} ${twoHanded(set[hand]) ? "two" : ""}" data-key="slot-${hand}" data-hand="${hand}">
+          <em>${hand === 0 ? "Left hand" : "Right hand"} · ${prompt(this.deps.input.device, hand === 0 ? "left" : "right")}</em>${label(set[hand] ?? null)}</button>`;
       const armorSel = slot.kind === "armor";
-      const invItems = ITEM_IDS.map((id) => {
-        const prof = itemProficient(p.cls, ITEMS[id]);
-        const worn = set[0] === id || set[1] === id;
-        return `<button class="inv ${worn ? "worn" : ""}" data-key="item-${id}" data-item="${id}">
-          <i>${ITEM_ICON[id]}</i><span>${esc(ITEMS[id].name)}<small>${ITEMS[id].twoHanded ? "Two-handed" : "One-handed"} · ${
-            ITEMS[id].category === "contraption"
-              ? "classless"
-              : prof
-                ? "proficient"
-                : "<em class=bad>not proficient</em>"
-          }</small></span></button>`;
-      }).join("");
-      const invArmor = ARMOR_CHOICES.map(
-        (a) => `<button class="inv ${p.armor === a ? "worn" : ""}" data-key="armor-${a}" data-armor="${a}">
-          <i>${ARMOR_ICON[a]}</i><span>${esc(ARMOR_NAMES[a])}<small>${a === "none" ? "No armor" : `${a} armor`}${
-            CLASSES[p.cls].proficientArmor.includes(a) ? "" : " · <em class=bad>not proficient</em>"
-          }</small></span></button>`,
-      ).join("");
-      const detail =
-        detailFor?.kind === "item"
-          ? itemCardHtml(detailFor.id, p.cls)
-          : detailFor?.kind === "armor"
-            ? armorCardHtml(detailFor.id, p.cls)
-            : `<div class="itemcard muted"><h3>Pick a slot, then an item</h3><p class="flavor">Any item fits in either hand. Two-handers fill both. You get four quick-swap sets (${prompt(this.deps.input.device, "swap")} in combat).</p></div>`;
+      const items = inv().filter((e) => e.kind === "item");
+      const armors = inv().filter((e) => e.kind === "armor");
+      const invItems = items
+        .map((e) => {
+          const it = ITEMS[e.base as ItemId];
+          const prof = itemProficient(profile.cls, it);
+          const worn = set[0] === e.key || set[1] === e.key;
+          return `<button class="inv ${worn ? "worn" : ""}" data-key="${esc(e.key)}" data-item="${esc(e.key)}">
+            <i>${ITEM_ICON[e.base as ItemId]}</i><span>${tierLabel(e.tier)} ${esc(it.name)}<small>${it.twoHanded ? "Two-handed" : "One-handed"} · ${
+              it.category === "contraption" ? "classless" : prof ? "proficient" : "<em class=bad>not proficient</em>"
+            }</small></span></button>`;
+        })
+        .join("");
+      const armorAvail = CLASSES[profile.cls].proficientArmor;
+      const invArmor =
+        `<button class="inv ${gear.armor === null ? "worn" : ""}" data-key="armor-none" data-armor=""><i>${ARMOR_ICON.none}</i><span>Birthday Suit<small>No armor</small></span></button>` +
+        armors
+          .map(
+            (
+              e,
+            ) => `<button class="inv ${gear.armor === e.key ? "worn" : ""}" data-key="${esc(e.key)}" data-armor="${esc(e.key)}">
+            <i>${ARMOR_ICON[e.base as ArmorChoice]}</i><span>${tierLabel(e.tier)} ${cap(e.base)} armor<small>${
+              armorAvail.includes(e.base as ArmorChoice) ? "proficient" : "<em class=bad>not proficient</em>"
+            }</small></span></button>`,
+          )
+          .join("");
+      const detailEntry = detailKey ? entry(detailKey) : undefined;
+      const detail = detailEntry
+        ? card(detailEntry)
+        : `<div class="itemcard muted"><h3>Pick a slot, then an item</h3><p class="flavor">Any item fits in either hand. Two-handers fill both. You get four quick-swap sets (${prompt(this.deps.input.device, "swap")} in combat).${signedIn ? " Need more gear? Visit the shop." : ""}</p></div>`;
+      const armorEntry = entry(gear.armor);
+      const loadout = this.loadoutOf(profile, gear);
 
       this.mount(
         "gear",
         `<section class="panel inv-panel">
-          <header>${isNew ? `<span class="step">Step 2 of 2</span>` : ""}<h2>Inventory</h2><p>${esc(p.name)} · ${CLASSES[p.cls].name}</p></header>
+          <header>${isNew ? `<span class="step">Step 2 of 2</span>` : ""}<h2>${signedIn ? "Stash" : "Inventory"}</h2><p>${esc(profile.name)} · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level} · 🪙 ${this.deps.account.me?.wallet.gold ?? 0}` : ""}</p></header>
           <h4>${armorSel ? "Armor — choose one" : "Hand items"}</h4>
           <div class="inv-list">${armorSel ? invArmor : `${invItems}<button class="inv" data-key="item-none" data-item=""><i>✋</i><span>Empty hand<small>Unequip this slot</small></span></button>`}</div>
+          ${signedIn ? `<button id="gr-shop" class="linkish">Visit the shop →</button>` : ""}
           <div class="detail">${detail}</div>
         </section>
         <section class="panel equip-panel">
           <header><h2>Equipment</h2></header>
-          <button class="gslot armor ${armorSel ? "selected" : ""}" data-key="slot-armor" data-slot="armor"><em>Armor</em><i>${ARMOR_ICON[p.armor]}</i><span>${esc(ARMOR_NAMES[p.armor])}</span></button>
-          <div class="set-tabs">${p.sets
-            .map(
-              (
-                s,
-                i,
-              ) => `<button class="set-tab ${i === setIndex ? "selected" : ""}" data-key="set-${i}" data-set="${i}">
-                <b>${i + 1}</b><span>${s[0] ? ITEM_ICON[s[0]] : "✋"}${s[1] && !(s[0] && ITEMS[s[0]].twoHanded) ? ITEM_ICON[s[1]] : s[0] && ITEMS[s[0]].twoHanded ? "" : "✋"}</span></button>`,
-            )
+          <button class="gslot armor ${armorSel ? "selected" : ""}" data-key="slot-armor" data-slot="armor"><em>Armor</em><i>${ARMOR_ICON[loadout.armor]}</i><span>${
+            armorEntry ? `${tierLabel(armorEntry.tier)} ${cap(armorEntry.base)} armor` : "Birthday Suit"
+          }</span></button>
+          <div class="set-tabs">${gear.sets
+            .map((s, i) => {
+              const ic = (k: string | null) => {
+                const e = entry(k);
+                return e && e.kind === "item" ? ITEM_ICON[e.base as ItemId] : "✋";
+              };
+              const icons = twoHanded(s[0]) ? ic(s[0]) : `${ic(s[0])}${ic(s[1])}`;
+              return `<button class="set-tab ${i === setIndex ? "selected" : ""}" data-key="set-${i}" data-set="${i}"><b>${i + 1}</b><span>${icons}</span></button>`;
+            })
             .join("")}</div>
           <div class="hands">${handSlot(0)}${handSlot(1)}</div>
-          <h4>Stats with this armor</h4>
-          <div class="stats">${baseStatsHtml(p.cls, p.armor)}</div>
+          <h4>Stats with this gear${profile.trait ? ` · ${TRAITS[profile.trait].name}` : ""}</h4>
+          <div class="stats">${baseStatsHtml(loadout)}</div>
           <div class="actions">
             <button data-key="back" id="gr-back">Back</button>
             <button data-key="save" id="gr-save" class="primary">${isNew ? "Save & Choose Mode →" : "Save"}</button>
@@ -549,15 +721,15 @@ export class Flow {
         </section>`,
         { onBack: () => back() },
       );
-      this.character(loadoutOf(p), setIndex, "center");
+      this.character(loadout, setIndex, "center");
 
       this.on(".gslot[data-hand]", "click", (_e, el) => {
         slot = { kind: "hand", set: setIndex, hand: Number(el.dataset.hand) as 0 | 1 };
-        render(`item-${set[slot.hand] ?? "none"}`);
+        render(set[slot.hand] ?? "item-none");
       });
       this.on(".gslot[data-slot=armor]", "click", () => {
         slot = { kind: "armor" };
-        render(`armor-${p.armor}`);
+        render(gear.armor ?? "armor-none");
       });
       this.on(".set-tab", "click", (_e, el) => {
         setIndex = Number(el.dataset.set);
@@ -565,46 +737,193 @@ export class Flow {
         render(`set-${setIndex}`);
       });
       this.on(".inv[data-item]", "click", (_e, el) => {
-        const id = (el.dataset.item || null) as ItemId | null;
-        equip(id);
+        equip(el.dataset.item || null);
         render(el.dataset.key);
       });
       this.on(".inv[data-armor]", "click", (_e, el) => {
-        p.armor = el.dataset.armor as ArmorChoice;
+        gear.armor = el.dataset.armor || null;
         render(el.dataset.key);
       });
       const hover = (_e: Event, el: HTMLElement) => {
-        const next = el.dataset.item
-          ? ({ kind: "item", id: el.dataset.item as ItemId } as const)
-          : el.dataset.armor
-            ? ({ kind: "armor", id: el.dataset.armor as ArmorChoice } as const)
-            : null;
-        if (!next || (detailFor && detailFor.kind === next.kind && detailFor.id === next.id)) return;
-        detailFor = next;
+        const k = el.dataset.item || el.dataset.armor || null;
+        if (!k || k === detailKey) return;
+        detailKey = k;
+        const e = entry(k);
         const d = this.root.querySelector<HTMLElement>(".detail");
-        if (d) d.innerHTML = next.kind === "item" ? itemCardHtml(next.id, p.cls) : armorCardHtml(next.id, p.cls);
+        if (d && e) d.innerHTML = card(e);
       };
       this.on(".inv", "focus", hover);
       this.on(".inv", "mouseenter", hover);
       this.on("#gr-back", "click", () => back());
-      this.on("#gr-save", "click", () => {
-        p.lastPlayed = Date.now();
-        saveProfile(p);
-        if (isNew) this.wizard(p);
-        else back();
+      this.on("#gr-shop", "click", () => void this.shop(() => this.gear({ ...profile, gear }, back, isNew), profile));
+      this.on("#gr-save", "click", async (_e, el) => {
+        (el as HTMLButtonElement).disabled = true;
+        try {
+          const saved = await this.roster.saveGear(profile.id, gear);
+          this.roster.touch(saved.id);
+          if (isNew) this.wizard(saved);
+          else back();
+        } catch (e) {
+          (el as HTMLButtonElement).disabled = false;
+          this.toast((e as Error).message, "bad");
+        }
       });
-      const target = key ? this.root.querySelector<HTMLElement>(`[data-key="${key}"]`) : null;
+      const target = key ? this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) : null;
       if (target) target.focus();
       else this.nav?.focusFirst(".gslot.selected");
     };
     render("slot-1");
   }
 
+  // ------------------------------------------------------------ shop
+
+  async shop(back: () => void, previewAs?: CharacterView, tab: "core" | "rare" | "sell" = "core"): Promise<void> {
+    const account = this.deps.account;
+    if (!account.me) {
+      this.mainMenu("Sign in to use the shop.");
+      return;
+    }
+    let listing: ShopListing;
+    try {
+      listing = await api.shop();
+    } catch (e) {
+      this.mainMenu(`The shop is closed: ${(e as Error).message}`);
+      return;
+    }
+    const who = previewAs ?? this.roster.last();
+    const cls: ClassId = who?.cls ?? "barbarian";
+    let current = tab;
+    let quip = pick(SHOPKEEPER.greet);
+    let hoverSku: string | null = null;
+
+    const preview = (e: { kind: "item" | "armor"; base: string; tier: number } | null) => {
+      const base = who ? this.loadoutOf(who) : baseLoadout(cls, CLASSES[cls].defaultArmor);
+      if (!e) return this.character(base, 0, "right");
+      if (e.kind === "armor")
+        return this.character({ ...base, armor: e.base as ArmorWeight, armorTier: e.tier }, 0, "right");
+      const id = e.base as ItemId;
+      const sets = [ITEMS[id].twoHanded ? [id, id] : [base.sets[0]?.[0] ?? null, id]] as FighterLoadout["sets"];
+      this.character({ ...base, sets, tiers: { ...base.tiers, [id]: e.tier } }, 0, "right");
+    };
+
+    const render = (focus?: string) => {
+      const me = account.me;
+      if (!me) return this.mainMenu();
+      const gold = me.wallet.gold;
+      const row = (e: ShopEntry) => {
+        const name = e.kind === "item" ? esc(ITEMS[e.base as ItemId].name) : `${cap(e.base)} armor`;
+        const icon = e.kind === "item" ? ITEM_ICON[e.base as ItemId] : ARMOR_ICON[e.base as ArmorChoice];
+        return `<button class="inv shopitem ${gold < e.price ? "cant" : ""}" data-key="${e.sku}" data-sku="${e.sku}">
+          <i>${icon}</i><span>${tierLabel(e.tier)} ${name}<small>${e.kind === "armor" ? "armor set" : ITEMS[e.base as ItemId].category === "contraption" ? "classless" : itemProficient(cls, ITEMS[e.base as ItemId]) ? "proficient" : "<em class=bad>not proficient for you</em>"}</small></span>
+          <b class="price">🪙 ${e.price}</b></button>`;
+      };
+      const refresh = Math.max(0, listing.refreshAt - Date.now());
+      const hrs = Math.floor(refresh / 3_600_000);
+      const mins = Math.floor((refresh % 3_600_000) / 60_000);
+      const stash = me.stash;
+      const equipped = new Set(
+        me.characters.flatMap((c) => [c.loadout.armor, ...c.loadout.sets.flat()]).filter(Boolean),
+      );
+      const list =
+        current === "core"
+          ? listing.core.map(row).join("")
+          : current === "rare"
+            ? `<p class="small">Rotates in ${hrs}h ${mins}m (00:00 UTC).</p>${listing.rotation.map(row).join("")}`
+            : stash.length
+              ? stash
+                  .map((s) => {
+                    const name = s.kind === "item" ? esc(ITEMS[s.base as ItemId].name) : `${cap(s.base)} armor`;
+                    const icon = s.kind === "item" ? ITEM_ICON[s.base as ItemId] : ARMOR_ICON[s.base as ArmorChoice];
+                    return `<button class="inv shopitem" data-key="sell-${s.id}" data-sell="${s.id}" data-kind="${s.kind}" data-base="${s.base}" data-tier="${s.tier}">
+                      <i>${icon}</i><span>${tierLabel(s.tier)} ${name}<small>${equipped.has(s.id) ? "equipped on a character" : "in stash"}</small></span>
+                      <b class="price">${s.sellPrice > 0 ? `+🪙 ${s.sellPrice}` : "worthless"}</b></button>`;
+                  })
+                  .join("")
+              : `<p class="small">Your stash is empty. Impressive, in a sad way.</p>`;
+      this.mount(
+        "shop panel-left",
+        `<section class="panel">
+          <header><h2>${SHOPKEEPER.name}</h2><p>${SHOPKEEPER.title} · You have <b class="gold">🪙 ${gold}</b></p></header>
+          <p class="quip-line">“${esc(quip)}”</p>
+          <div class="tabs">
+            <button class="tab ${current === "core" ? "selected" : ""}" data-key="tab-core" data-tab="core">Core stock</button>
+            <button class="tab ${current === "rare" ? "selected" : ""}" data-key="tab-rare" data-tab="rare">Today's rare</button>
+            <button class="tab ${current === "sell" ? "selected" : ""}" data-key="tab-sell" data-tab="sell">Sell (${stash.length})</button>
+          </div>
+          <div class="inv-list">${list}</div>
+          <div class="detail"></div>
+          <div class="actions"><button id="sh-back" data-key="back">Back</button></div>
+        </section>`,
+        { onBack: back },
+      );
+      this.on(".tab", "click", (_e, el) => {
+        current = el.dataset.tab as typeof current;
+        render(`tab-${current}`);
+      });
+      const describe = (el: HTMLElement) => {
+        const d = this.root.querySelector<HTMLElement>(".detail");
+        if (!d) return;
+        const sku = el.dataset.sku;
+        const e = sku ? [...listing.core, ...listing.rotation].find((x) => x.sku === sku) : null;
+        const kind = (e?.kind ?? el.dataset.kind) as "item" | "armor" | undefined;
+        const base = e?.base ?? el.dataset.base;
+        const tier = e?.tier ?? Number(el.dataset.tier ?? 0);
+        if (!kind || !base) return;
+        d.innerHTML =
+          kind === "item" ? itemCardHtml(base as ItemId, cls, tier) : armorCardHtml(base as ArmorChoice, cls, tier);
+        preview({ kind, base, tier });
+      };
+      const hover = (_e: Event, el: HTMLElement) => {
+        const k = el.dataset.key ?? null;
+        if (k === hoverSku) return;
+        hoverSku = k;
+        describe(el);
+      };
+      this.on(".shopitem", "focus", hover);
+      this.on(".shopitem", "mouseenter", hover);
+      this.on(".shopitem[data-sku]", "click", async (_e, el) => {
+        try {
+          const r = await api.buy(el.dataset.sku as string);
+          await account.refresh();
+          quip = pick(SHOPKEEPER.buy);
+          this.toast(
+            `Bought ${TIERS[r.item.tier]} ${r.item.kind === "item" ? ITEMS[r.item.base as ItemId].name : `${r.item.base} armor`}`,
+          );
+        } catch (e) {
+          quip = e instanceof ApiError && e.status === 402 ? pick(SHOPKEEPER.broke) : (e as Error).message;
+        }
+        render(el.dataset.key);
+      });
+      this.on(".shopitem[data-sell]", "click", async (_e, el) => {
+        if (!el.dataset.armed) {
+          el.dataset.armed = "1";
+          const p = el.querySelector(".price");
+          if (p) p.textContent = "Sell? (again)";
+          return;
+        }
+        try {
+          const r = await api.sell(el.dataset.sell as string);
+          await account.refresh();
+          quip = pick(SHOPKEEPER.sell);
+          this.toast(`Sold for ${r.gold} gold`);
+        } catch (e) {
+          quip = (e as Error).message;
+        }
+        render("tab-sell");
+      });
+      this.on("#sh-back", "click", back);
+      preview(null);
+      const target = focus ? this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focus)}"]`) : null;
+      if (target) target.focus();
+      else this.nav?.focusFirst(`.tab.selected`);
+    };
+    render();
+  }
+
   // ------------------------------------------------------------ mode wizard
 
-  wizard(profile: CharacterProfile, step: 1 | 2 | 3 = 1, state?: Partial<WizardState>): void {
-    profile.lastPlayed = Date.now();
-    saveProfile(profile);
+  wizard(profile: CharacterView, step: 1 | 2 | 3 = 1, state?: Partial<WizardState>): void {
+    this.roster.touch(profile.id);
     const st: WizardState = {
       mode: "duel",
       opponent: profile.cls === "barbarian" ? "sorcerer" : "barbarian",
@@ -613,23 +932,14 @@ export class Flow {
       room: randomRoom(),
       ...state,
     };
-    const me = loadoutOf(profile);
-    const foe = (): FighterLoadout => ({
-      cls: st.opponent,
-      armor: st.foeArmor,
-      sets: [...CLASSES[st.opponent].defaultSets],
-    });
+    const signedIn = this.roster.mode === "account";
+    const me = this.loadoutOf(profile);
+    const foe = (): FighterLoadout => ({ ...baseLoadout(st.opponent, st.foeArmor), tint: profile.tint === 1 ? 0 : 1 });
     const preview = (mode: ModeId) => {
       if (mode === "duel") this.demo(`duel:${st.opponent}:${st.foeArmor}:${st.ai}`, me, foe(), "sparring", st.ai);
       else if (mode === "training") this.demo(`train:${st.opponent}`, me, foe(), "brawler", "dummy");
       else if (mode === "room" || mode === "quick")
-        this.demo(
-          "online",
-          me,
-          { ...foe(), cls: profile.cls === "barbarian" ? "barbarian" : "sorcerer" },
-          "brawler",
-          "brawler",
-        );
+        this.demo("online", me, { ...foe(), cls: profile.cls }, "brawler", "brawler");
     };
     const steps = ["Mode", "Setup", "Ready"];
     const stepper = `<ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${i + 1}. ${s}</li>`).join("")}</ol>`;
@@ -640,7 +950,7 @@ export class Flow {
       this.mount(
         "wizard",
         `<section class="panel wizard-panel">
-          <header>${stepper}<h2>Choose a Game Mode</h2><p>Fighting as <b>${esc(profile.name)}</b> · ${CLASSES[profile.cls].name} · <a href="#" id="wz-gear">change gear</a></p></header>
+          <header>${stepper}<h2>Choose a Game Mode</h2><p>Fighting as <b>${esc(profile.name)}</b> · ${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · <a href="#" id="wz-gear">change gear</a></p></header>
           <div class="modes">${MODES.map(
             (
               m,
@@ -657,10 +967,11 @@ export class Flow {
         focused = id;
         const m = MODES.find((x) => x.id === id);
         const d = this.root.querySelector<HTMLElement>(".mode-detail");
+        const online = id === "room" || id === "quick";
         if (m && d)
           d.innerHTML = `<h3>${m.title}</h3><p>${esc(m.text)}</p><ul>${m.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>${
             m.locked ? `<p class="msg">Not playable yet — the horde is still doing its warm-up stretches.</p>` : ""
-          }`;
+          }${online && !signedIn ? `<p class="small dim">Playing as a guest: you can fight, but nothing is earned. Sign in from the main menu to get paid.</p>` : ""}`;
         for (const b of this.root.querySelectorAll<HTMLElement>(".mode"))
           b.classList.toggle("selected", b.dataset.mode === id);
         const next = this.root.querySelector<HTMLButtonElement>("#wz-next");
@@ -678,7 +989,10 @@ export class Flow {
       this.on("#wz-back", "click", back);
       this.on("#wz-gear", "click", (e) => {
         e.preventDefault();
-        this.gear(profile, () => this.wizard(profile, 1, st));
+        this.gear(profile, () => {
+          const fresh = this.roster.list().find((c) => c.id === profile.id) ?? profile;
+          this.wizard(fresh, 1, st);
+        });
       });
       show(st.mode);
       this.nav?.focusFirst(`.mode[data-mode="${st.mode}"]`);
@@ -760,8 +1074,9 @@ export class Flow {
 
     // Step 3: summary.
     preview(st.mode);
-    const set1 = profile.sets[0] ?? [null, null];
-    const item = (id: ItemId | null) => (id ? `${ITEM_ICON[id]} ${esc(ITEMS[id].name)}` : "✋ Empty hand");
+    const set1 = me.sets[0] ?? [null, null];
+    const item = (id: ItemId | null) =>
+      id ? `${ITEM_ICON[id]} ${esc(itemName(id, me.tiers?.[id] ?? 0))}` : "✋ Empty hand";
     const vs =
       st.mode === "duel"
         ? `vs ${CLASSES[st.opponent].name} (${st.foeArmor} armor) · ${AI_LEVELS.find((l) => l.id === st.ai)?.name}`
@@ -770,23 +1085,25 @@ export class Flow {
           : st.mode === "room"
             ? `Room code <code>${esc(st.room)}</code> — waiting for whoever else types it`
             : "Matchmaker: first available opponent";
+    const stakes =
+      st.mode === "room" || st.mode === "quick"
+        ? signedIn
+          ? "Stakes: win 50 gold + 100 XP · loss 20 gold + 40 XP · +2 per parry · +10 per flawless round"
+          : "Stakes: none (guest). Sign in to earn gold and XP."
+        : "Stakes: pride only (offline).";
     const d = this.deps.input.device;
     this.mount(
       "wizard",
       `<section class="panel wizard-panel">
         <header>${stepper}<h2>Ready?</h2></header>
         <div class="summary">
-          <div class="who"><span class="cls ${profile.cls}">${CLASSES[profile.cls].name[0]}</span><div><b>${esc(profile.name)}</b><small>${CLASSES[profile.cls].name} · ${esc(
-            profile.armor === "none" ? "no armor" : `${profile.armor} armor`,
-          )}</small></div></div>
+          <div class="who"><span class="cls ${profile.cls}" style="box-shadow: inset 0 -4px 0 ${TINTS[profile.tint] ?? TINTS[0]}">${CLASSES[profile.cls].name[0]}</span><div><b>${esc(profile.name)}</b><small>${CLASSES[profile.cls].name}${signedIn ? ` · Lv ${profile.level}` : ""} · ${esc(
+            me.armor === "none" ? "no armor" : `${TIERS[me.armorTier ?? 0]} ${me.armor} armor`,
+          )}${profile.trait ? ` · ${TRAITS[profile.trait].name}` : ""}</small></div></div>
           <p class="vs">${vs}</p>
-          <table><tr><th>${prompt(d, "left")}</th><td>${item(set1[0])}</td></tr><tr><th>${prompt(d, "right")}</th><td>${item(
-            set1[1],
-          )}</td></tr></table>
-          <p class="small">Block early to parry (${prompt(d, "block")}), dodge with ${prompt(d, "dodge")}, lock on with ${prompt(
-            d,
-            "lock",
-          )}, swap sets with ${prompt(d, "swap")}.</p>
+          <table><tr><th>${prompt(d, "left")}</th><td>${item(set1[0] ?? null)}</td></tr><tr><th>${prompt(d, "right")}</th><td>${item(set1[1] ?? null)}</td></tr></table>
+          <p class="small">${stakes}</p>
+          <p class="small">Block early to parry (${prompt(d, "block")}), dodge with ${prompt(d, "dodge")}, lock on with ${prompt(d, "lock")}, swap sets with ${prompt(d, "swap")}, taunt with ${prompt(d, "taunt")}.</p>
         </div>
         <div class="actions"><button id="wz-back">Back</button><button id="wz-go" class="primary big-go">Begin!</button></div>
       </section>`,

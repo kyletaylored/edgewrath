@@ -7,7 +7,7 @@ import { LocalGame } from "./game/LocalGame.js";
 import { Session } from "./game/Session.js";
 import { InputManager } from "./input/InputManager.js";
 import type { OnlineChoice } from "./net/connect.js";
-import { type CharacterProfile, loadoutOf, saveProfile } from "./profile/profiles.js";
+import { Account, type CharacterView, resolveGear } from "./profile/roster.js";
 import { showDialog } from "./ui/dialog.js";
 import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
 import { Hud } from "./ui/Hud.js";
@@ -33,21 +33,31 @@ interface OfflineChoice {
   training: boolean;
 }
 
-let current: { profile: CharacterProfile | null; setup: MatchSetup | null } = { profile: null, setup: null };
+let current: { profile: CharacterView | null; setup: MatchSetup | null } = { profile: null, setup: null };
+const account = new Account();
 let lastOffline: OfflineChoice | null = null;
 let lastOnline: OnlineChoice | null = null;
 
 const session = new Session(engine, input, hud, popups, {
-  onMatchEnd(winner, localId) {
+  async onMatchEnd(winner, localId) {
     const won = winner === localId;
-    const online = session.active?.kind === "online";
+    const game = session.active;
+    const online = game?.kind === "online";
     const p = current.profile;
-    if (p && current.setup?.mode !== "training") {
-      // Local, cosmetic record only (rewards are server-side from M3).
-      if (won) p.wins++;
-      else p.losses++;
-      saveProfile(p);
+    let rewardLine = "";
+    if (online && game && "rewards" in game) {
+      // The MatchRoom pays out after writing to D1; wait briefly for its message.
+      const r = await (game as { rewards: Promise<RewardMsg | null> }).rewards;
+      if (r && !r.guest) {
+        rewardLine = `<p class="rewards">+${r.gold} gold · +${r.xp} XP${r.level > (p?.level ?? 1) ? ` · <b>Level ${r.level}!</b>` : ""}</p>`;
+        await account.refresh();
+      } else if (r?.guest) {
+        rewardLine = `<p class="small">Guest match — sign in to earn gold and XP.</p>`;
+      }
+    } else if (p && current.setup?.mode !== "training") {
+      account.roster.record(p.id, won);
     }
+    const fresh = p ? (account.roster.list().find((c) => c.id === p.id) ?? p) : null;
     const buttons = [
       {
         label: "Rematch",
@@ -57,17 +67,19 @@ const session = new Session(engine, input, hud, popups, {
         },
       },
     ];
-    if (p) {
-      buttons.push({ label: "Change gear", action: () => toFlow((f) => f.gear(p, () => f.wizard(p))) });
-      buttons.push({ label: "Change mode", action: () => toFlow((f) => f.wizard(p)) });
+    if (fresh) {
+      buttons.push({ label: "Change gear", action: () => toFlow((f) => f.gear(fresh, () => f.wizard(fresh))) });
+      buttons.push({ label: "Change mode", action: () => toFlow((f) => f.wizard(fresh)) });
     }
     buttons.push({ label: "Main menu", action: () => toFlow((f) => f.mainMenu()) });
-    const record = p ? `<br><small>${p.name}: ${p.wins} wins · ${p.losses} losses</small>` : "";
+    const record = fresh
+      ? `<br><small>${fresh.name}: ${fresh.wins} wins · ${fresh.losses} losses${account.me ? ` · Lv ${fresh.level} (${fresh.xp}/${fresh.xpToNext} XP) · ${account.me.wallet.gold} gold` : ""}</small>`
+      : "";
     showDialog(
       menuRoot,
       input,
       won ? "Victory!" : "Defeat",
-      `${won ? "The bards will sing of this. Badly." : "The dice were clearly loaded."}${record}`,
+      `${won ? "The bards will sing of this. Badly." : "The dice were clearly loaded."}${rewardLine}${record}`,
       buttons,
     );
   },
@@ -93,9 +105,10 @@ const flow = new Flow({
   root: menuRoot,
   input,
   session,
+  account,
   play(profile, setup) {
     current = { profile, setup };
-    const player = loadoutOf(profile);
+    const player = resolveGear(profile, profile.gear, account.roster.inventory());
     if (setup.mode === "duel" || setup.mode === "training") {
       const opp = setup.opponent;
       startOffline({
@@ -109,7 +122,11 @@ const flow = new Flow({
         training: setup.mode === "training",
       });
     } else {
-      void startOnline({ player, room: setup.mode === "room" ? setup.room : null });
+      void startOnline({
+        player,
+        room: setup.mode === "room" ? setup.room : null,
+        characterId: account.roster.mode === "account" ? profile.id : undefined,
+      });
     }
   },
 });
@@ -201,8 +218,14 @@ if (auto === "offline") {
     player: { cls, armor: CLASSES[cls].defaultArmor, sets: [...CLASSES[cls].defaultSets] },
     room: params.get("room"),
   });
-} else if (params.has("menu")) {
-  flow.mainMenu();
 } else {
-  flow.splash();
+  // Restore the session (or log in as ?devUser= in dev) before showing menus.
+  const ready = account.init(params.get("devUser"));
+  if (params.has("menu")) void ready.then(() => flow.mainMenu());
+  else {
+    flow.splash();
+    void ready;
+  }
 }
+
+type RewardMsg = { guest: boolean; gold: number; xp: number; level: number };

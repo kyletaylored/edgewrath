@@ -8,6 +8,8 @@ import { NetGame } from "./NetGame.js";
 export interface OnlineChoice {
   player: FighterLoadout;
   room: string | null;
+  /** Signed-in players: the server loads this character's gear from D1. */
+  characterId?: string;
 }
 
 export interface ConnectOptions {
@@ -62,6 +64,7 @@ export async function connectOnline(choice: OnlineChoice, opts: ConnectOptions):
     room,
     guest,
     loadout: choice.player,
+    characterId: choice.characterId,
     link: new LinkSim(opts.lag, opts.loss),
     debugRoot: opts.debugRoot,
     onStatus: opts.onStatus,

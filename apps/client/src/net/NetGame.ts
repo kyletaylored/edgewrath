@@ -39,6 +39,7 @@ export interface NetGameOptions {
   room: string;
   guest: string;
   loadout: FighterLoadout;
+  characterId?: string;
   link: LinkSim;
   debugRoot: HTMLElement;
   onStatus(text: string): void;
@@ -81,11 +82,17 @@ export class NetGame implements GameMode {
   private timers: number[] = [];
   private debugVisible = true;
 
+  private rewardsResolve!: (r: { guest: boolean; gold: number; xp: number; level: number } | null) => void;
+  /** Resolves with the server's reward message (or null after a timeout). */
+  readonly rewards: Promise<{ guest: boolean; gold: number; xp: number; level: number } | null>;
   private readyResolve!: () => void;
   private readyReject!: (e: Error) => void;
   readonly ready: Promise<void>;
 
   constructor(private opts: NetGameOptions) {
+    this.rewards = new Promise((res) => {
+      this.rewardsResolve = res;
+    });
     this.ready = new Promise((res, rej) => {
       this.readyResolve = res;
       this.readyReject = rej;
@@ -97,7 +104,9 @@ export class NetGame implements GameMode {
       id: opts.guest,
       query: { guest: opts.guest },
     });
-    this.sock.addEventListener("open", () => this.send({ t: "hello", v: PROTOCOL_VERSION, loadout: opts.loadout }));
+    this.sock.addEventListener("open", () =>
+      this.send({ t: "hello", v: PROTOCOL_VERSION, loadout: opts.loadout, characterId: opts.characterId }),
+    );
     this.sock.addEventListener("message", (e: MessageEvent) => {
       const data = String(e.data);
       opts.link.incoming(() => this.onMessage(data));
@@ -161,7 +170,11 @@ export class NetGame implements GameMode {
           m.status === "disconnected" ? `Opponent disconnected — ${m.grace}s to come back` : "Opponent reconnected",
         );
         break;
+      case "rewards":
+        this.rewardsResolve({ guest: m.guest, gold: m.gold, xp: m.xp, level: m.level });
+        break;
       case "end":
+        window.setTimeout(() => this.rewardsResolve(null), 6000);
         if (m.reason === "forfeit") {
           this.forcedEnd = { winner: m.winner };
           this.opts.onStatus(m.winner === this.localId ? "Opponent forfeited. A win is a win." : "You forfeited.");
