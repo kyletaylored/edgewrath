@@ -138,5 +138,14 @@ pnpm deploy:production
 
 Both build the client and deploy `edgewrath-realtime`. Deploy `edgewrath-api` first
 (`pnpm --filter @edgewrath/api run deploy:dev`) and apply D1 migrations with
-`pnpm --filter @edgewrath/api run migrate:dev`. Production also needs `wrangler d1 create edgewrath-db`, with its id
-filled into both `wrangler.jsonc` files.
+`pnpm --filter @edgewrath/api run migrate:dev`.
+
+| Env        | URL                                                | D1                 | R2                     |
+| ---------- | -------------------------------------------------- | ------------------ | ---------------------- |
+| dev        | `https://edgewrath-realtime-dev.<account>.workers.dev` | `edgewrath-db-dev` | `edgewrath-assets-dev` |
+| production | `https://edgewrath.kyletaylor.dev` (Custom Domain) | `edgewrath-db`     | `edgewrath-assets`     |
+
+Production has no dev login. Migrate it with
+`wrangler d1 migrations apply edgewrath-db --env production --remote` (from `workers/api`), upload assets with
+`node scripts/upload-assets.mjs --env production`, and smoke-test ranked with
+`node scripts/smoke-ranked.mjs https://edgewrath.kyletaylor.dev --guest`.
