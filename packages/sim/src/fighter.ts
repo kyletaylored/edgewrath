@@ -1,10 +1,15 @@
 import {
   ARENA_RADIUS,
   ARMOR_WEIGHTS,
+  BLESSINGS,
+  type BlessingDef,
+  BODY_RADIUS,
   CLASSES,
   DICE,
+  ENEMIES,
   ITEMS,
   type ItemDef,
+  MYTHIC,
   PROFICIENCY_PENALTY,
   SORCERY,
   STAMINA,
@@ -31,6 +36,8 @@ export interface DerivedStats {
   maxStamina: number;
   maxHp: number;
   mods: TraitMods;
+  blessings: BlessingDef[];
+  burnImmune: boolean;
 }
 
 export function traitMods(loadout: FighterLoadout): TraitMods {
@@ -41,6 +48,7 @@ export function traitMods(loadout: FighterLoadout): TraitMods {
 const NON_PROFICIENT_ARMOR_REGEN = 0.8;
 
 export function derivedStats(loadout: FighterLoadout): DerivedStats {
+  if (loadout.enemy) return enemyStats(loadout);
   const cls = CLASSES[loadout.cls];
   const armorProficient = cls.proficientArmor.includes(loadout.armor);
   const weight = loadout.armor === "none" ? ARMOR_WEIGHTS.light : ARMOR_WEIGHTS[loadout.armor];
@@ -51,25 +59,67 @@ export function derivedStats(loadout: FighterLoadout): DerivedStats {
     damageReduction += (loadout.armorTier ?? 0) * TIER_ARMOR_DR_BONUS;
   }
   const mods = traitMods(loadout);
+  const blessings = (loadout.blessings ?? []).map((b) => BLESSINGS[b]);
+  const bless = (k: "damageMul" | "staminaRegenMul" | "maxHpMul" | "dodgeDistanceMul") =>
+    blessings.reduce((m, b) => m * (b[k] ?? 1), 1);
+  // Mythic armor: counts as tier 4 and halves the weight class's speed/regen penalties.
+  const mythic = loadout.armor !== "none" && loadout.armorMythic ? MYTHIC[loadout.armorMythic] : null;
+  let speedMul = weight.moveSpeedMul;
+  let regenMul = weight.staminaRegenMul;
+  if (mythic) {
+    damageReduction += (mythic.tier - (loadout.armorTier ?? 0)) * TIER_ARMOR_DR_BONUS;
+    speedMul = 1 - (1 - speedMul) * (1 - mythic.penaltyReduction);
+    if (regenMul < 1) regenMul = 1 - (1 - regenMul) * (1 - mythic.penaltyReduction);
+  }
   return {
     weight,
     damageReduction,
     staminaRegenMul:
-      weight.staminaRegenMul * (armorProficient ? 1 : NON_PROFICIENT_ARMOR_REGEN) * (mods.staminaRegenMul ?? 1),
+      regenMul *
+      (armorProficient ? 1 : NON_PROFICIENT_ARMOR_REGEN) *
+      (mods.staminaRegenMul ?? 1) *
+      bless("staminaRegenMul"),
     critChance: mods.critChance ?? DICE.critChance,
     armorProficient,
-    moveSpeedMul: weight.moveSpeedMul * (mods.moveSpeedMul ?? 1),
-    dodgeDistanceMul: mods.dodgeDistanceMul ?? 1,
-    damageMul: mods.damageMul ?? 1,
+    moveSpeedMul: speedMul * (mods.moveSpeedMul ?? 1),
+    dodgeDistanceMul: (mods.dodgeDistanceMul ?? 1) * bless("dodgeDistanceMul"),
+    damageMul: (mods.damageMul ?? 1) * bless("damageMul"),
     poiseDamageTakenMul: mods.poiseDamageTakenMul ?? 1,
     maxPoise: Math.round(weight.poise * (mods.poiseMul ?? 1)),
     maxStamina: Math.round(STAMINA.max * (mods.maxStaminaMul ?? 1)),
-    maxHp: CLASSES[loadout.cls].maxHp + (mods.maxHpAdd ?? 0),
+    maxHp: Math.round(
+      (CLASSES[loadout.cls].maxHp + (mods.maxHpAdd ?? 0)) * bless("maxHpMul") * (mythic ? mythic.setBonus.maxHpMul : 1),
+    ),
     mods,
+    blessings,
+    burnImmune: !!mythic?.setBonus.burnImmune,
+  };
+}
+
+function enemyStats(loadout: FighterLoadout): DerivedStats {
+  const e = ENEMIES[loadout.enemy as keyof typeof ENEMIES];
+  const weight = { ...ARMOR_WEIGHTS.medium, poise: e.poise };
+  return {
+    weight,
+    damageReduction: e.damageReduction,
+    staminaRegenMul: 1.5,
+    critChance: DICE.critChance,
+    armorProficient: true,
+    moveSpeedMul: e.speed,
+    dodgeDistanceMul: 1,
+    damageMul: 1,
+    poiseDamageTakenMul: 1,
+    maxPoise: e.poise,
+    maxStamina: STAMINA.max,
+    maxHp: e.hp,
+    mods: {},
+    blessings: [],
+    burnImmune: e.id === "dragon",
   };
 }
 
 export function itemProficient(loadout: FighterLoadout, item: ItemDef): boolean {
+  if (loadout.enemy) return true;
   if (item.category === "contraption") return true; // Contraptions are classless: no bonus, no penalty.
   return CLASSES[loadout.cls].proficientCategories.includes(item.category);
 }
@@ -77,7 +127,7 @@ export function itemProficient(loadout: FighterLoadout, item: ItemDef): boolean 
 /** Damage/stamina multipliers for using an item: proficiency, metal tier and trait. */
 export function proficiencyMuls(loadout: FighterLoadout, item: ItemDef): { dmg: number; stamina: number } {
   const tier = 1 + (loadout.tiers?.[item.id] ?? 0) * TIER_DAMAGE_BONUS;
-  const trait = traitMods(loadout).damageMul ?? 1;
+  const trait = loadout.enemy ? 1 : derivedStats(loadout).damageMul;
   return itemProficient(loadout, item)
     ? { dmg: tier * trait, stamina: 1 }
     : { dmg: PROFICIENCY_PENALTY.damageMul * tier * trait, stamina: PROFICIENCY_PENALTY.staminaMul };
@@ -107,9 +157,16 @@ export function spawnPoint(id: number): { x: number; z: number; face: number } {
   return id === 0 ? { x: 0, z: -d, face: 0 } : { x: 0, z: d, face: Math.PI };
 }
 
-export function createFighter(id: number, loadout: FighterLoadout): Fighter {
+export function createFighter(id: number, loadout: FighterLoadout, team = 0): Fighter {
   const f: Fighter = {
     id,
+    team,
+    active: true,
+    radius: loadout.enemy ? ENEMIES[loadout.enemy].radius : BODY_RADIUS,
+    scale: 1,
+    spawn: 0,
+    despawn: -1,
+    burn: null,
     loadout: { ...loadout, sets: loadout.sets.map((s) => [s[0], s[1]] as const) },
     setIndex: 0,
     x: 0,
@@ -179,6 +236,7 @@ export function resetFighterForRound(f: Fighter): void {
   f.metamagic = "none";
   f.taunt = 0;
   f.tauntCd = 0;
+  f.burn = null;
   const pistol = ITEMS.pistol.ammo;
   if (pistol) {
     f.ammo.mag = pistol.magazine;

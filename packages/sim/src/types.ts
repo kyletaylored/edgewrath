@@ -1,4 +1,15 @@
-import type { ArmorChoice, ClassId, HandSet, ItemId, Metamagic, TraitId } from "@edgewrath/content";
+import type {
+  ArmorChoice,
+  BlessingId,
+  ClassId,
+  EnemyId,
+  HandSet,
+  ItemId,
+  MaterialId,
+  Metamagic,
+  MythicId,
+  TraitId,
+} from "@edgewrath/content";
 
 export type Hand = 0 | 1; // 0 = left, 1 = right
 
@@ -15,6 +26,12 @@ export interface FighterLoadout {
   armorTier?: number;
   /** Cosmetic team color index (0-7). Ignored by the sim. */
   tint?: number;
+  /** Mythic material of the worn armor (e.g. Dragonscale). */
+  armorMythic?: MythicId;
+  /** Horde run blessings (temporary, this run only). */
+  blessings?: BlessingId[];
+  /** Horde enemies: stats come from the enemy definition instead of the class. */
+  enemy?: EnemyId;
 }
 
 export type ActionKind = "melee" | "projectile" | "beam" | "hitscan" | "fan";
@@ -60,6 +77,20 @@ export interface FighterStats {
 
 export interface Fighter {
   id: number;
+  /** 0 = players, 1 = horde enemies. Fighters never hurt their own team. */
+  team: number;
+  /** Inactive slots are recycled for new horde spawns (ids stay equal to array indices). */
+  active: boolean;
+  /** Body radius (m). */
+  radius: number;
+  /** Horde wave scaling applied to damage (HP is scaled at spawn). */
+  scale: number;
+  /** Increments each time this slot is (re)spawned; lets controllers reset per-enemy AI. */
+  spawn: number;
+  /** Seconds until a dead enemy's slot is freed (-1 = not dying). */
+  despawn: number;
+  /** Burning damage over time (Spicy blessing). */
+  burn: { dps: number; t: number; source: number } | null;
   loadout: FighterLoadout;
   setIndex: number;
   x: number;
@@ -137,6 +168,27 @@ export interface MatchState {
 export interface SimConfig {
   /** When false the match never ends (training). */
   matchRules: boolean;
+  mode?: "duel" | "horde";
+}
+
+export type HordePhase = "intro" | "fighting" | "blessing" | "over";
+
+export interface HordeState {
+  wave: number;
+  startWave: number;
+  phase: HordePhase;
+  /** Seconds left in intro / blessing phases. */
+  timer: number;
+  /** Enemies still to spawn this wave. */
+  toSpawn: number;
+  spawnTimer: number;
+  killed: number;
+  bossId: number;
+  /** Blessing choices currently offered (blessing phase). */
+  choices: BlessingId[];
+  chosen: BlessingId[];
+  /** Materials dropped by bosses this run. */
+  drops: Partial<Record<MaterialId, number>>;
 }
 
 export type SimEvent =
@@ -164,6 +216,14 @@ export type SimEvent =
   | { type: "reload"; fighter: number }
   | { type: "ko"; fighter: number }
   | { type: "taunt"; fighter: number; stamina: number }
+  | { type: "spawn"; fighter: number; enemy: EnemyId; boss: boolean }
+  | { type: "waveStart"; wave: number; boss: EnemyId | null; count: number }
+  | { type: "waveCleared"; wave: number }
+  | { type: "blessingOffer"; choices: BlessingId[] }
+  | { type: "blessing"; id: BlessingId }
+  | { type: "drop"; material: MaterialId; count: number }
+  | { type: "heal"; fighter: number; amount: number }
+  | { type: "runEnd"; wave: number }
   | { type: "roundStart"; round: number }
   | { type: "roundEnd"; winner: number }
   | { type: "matchEnd"; winner: number };
@@ -178,4 +238,5 @@ export interface SimState {
   config: SimConfig;
   /** Events produced by the most recent step only. */
   events: SimEvent[];
+  horde?: HordeState;
 }

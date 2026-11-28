@@ -127,6 +127,13 @@ export function armorCardHtml(armor: ArmorChoice, cls: ClassId, tier = 0, extra 
 
 /** Small inline glyphs per item so slots read at a glance (no third-party icon art). */
 export const ITEM_ICON: Record<ItemId, string> = {
+  boneBlade: "🦴",
+  boneBow: "🏹",
+  goblinClub: "🏏",
+  bossCleaver: "🔪",
+  boneStaff: "💀",
+  dragonBite: "🐉",
+  dragonBreath: "🔥",
   sword: "🗡️",
   axe: "🪓",
   greataxe: "⚒️",

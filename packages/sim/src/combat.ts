@@ -37,12 +37,12 @@ export function rollD20(state: SimState, critChance: number): number {
 }
 
 function addRage(f: Fighter, amount: number): void {
-  if (f.loadout.cls !== "barbarian" || f.rageActive > 0) return;
+  if (f.loadout.enemy || f.loadout.cls !== "barbarian" || f.rageActive > 0) return;
   f.rage = Math.min(RAGE.max, f.rage + amount);
 }
 
 export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hit: HitSpec): HitResult {
-  if (target.hp <= 0) return "evaded";
+  if (target.hp <= 0 || !target.active || target.team === attacker.team) return "evaded";
   if (target.dodge && target.dodge.t < 0.2) {
     state.events.push({ type: "evade", target: target.id });
     return "evaded";
@@ -101,6 +101,19 @@ export function applyHit(state: SimState, attacker: Fighter, target: Fighter, hi
   addRage(attacker, dmg * RAGE.perDamageDealt);
   addRage(target, dmg * RAGE.perDamageTaken);
   if (dmg > 0) state.match.flawless[target.id] = 0;
+  // Horde blessings: Vampire Lite heals the attacker, Spicy sets the target on fire.
+  for (const b of atk.blessings) {
+    if (b.healPerHit && dmg > 0 && attacker.hp > 0) {
+      const heal = Math.min(b.healPerHit, attacker.maxHp - attacker.hp);
+      if (heal > 0) {
+        attacker.hp += heal;
+        state.events.push({ type: "heal", fighter: attacker.id, amount: heal });
+      }
+    }
+    if (b.burn && dmg > 0 && !def.burnImmune) {
+      target.burn = { dps: b.burn.damage / b.burn.duration, t: b.burn.duration, source: attacker.id };
+    }
+  }
 
   state.events.push({
     type: "hit",

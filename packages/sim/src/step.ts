@@ -37,7 +37,8 @@ export function createSim(seed: number, loadouts: FighterLoadout[], config: Part
     tick: 0,
     rng: seed >>> 0,
     nextId: 1,
-    fighters: loadouts.map((l, i) => createFighter(i, l)),
+    // Duel: every fighter is its own team. Horde: players are team 0, enemies team 1.
+    fighters: loadouts.map((l, i) => createFighter(i, l, config.mode === "horde" ? 0 : i)),
     projectiles: [],
     match: {
       phase: "countdown",

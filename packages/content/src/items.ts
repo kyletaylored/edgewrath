@@ -1,5 +1,15 @@
 /** MVP hand items (PRD §3.4 / §6.4). */
-export type ItemId = "sword" | "axe" | "greataxe" | "shield" | "staff" | "pistol";
+export type PlayerItemId = "sword" | "axe" | "greataxe" | "shield" | "staff" | "pistol";
+/** Horde-only weapons (never sold, never equippable by players). */
+export type EnemyItemId =
+  | "boneBlade"
+  | "boneBow"
+  | "goblinClub"
+  | "bossCleaver"
+  | "boneStaff"
+  | "dragonBite"
+  | "dragonBreath";
+export type ItemId = PlayerItemId | EnemyItemId;
 export type ItemCategory = "melee" | "shield" | "focus" | "contraption";
 
 interface Timed {
@@ -64,6 +74,7 @@ export interface ItemDef {
   /** Shields use shield block values; everything else uses weapon block values. */
   blocksAsShield: boolean;
   ammo?: { magazine: number; perRound: number; reload: number };
+  enemyOnly?: boolean;
 }
 
 const L = { windup: 0.35, active: 0.15, recovery: 0.3, stamina: 12 };
@@ -161,6 +172,148 @@ export const ITEMS: Record<ItemId, ItemDef> = {
       stamina: 18,
     },
   },
+
+  // ---------------------------------------------------------- horde (enemy-only)
+  boneBlade: {
+    id: "boneBlade",
+    name: "Rusty Bone Blade",
+    flavor: "Tetanus, but spooky.",
+    category: "melee",
+    twoHanded: false,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: { kind: "melee", damage: 7, poise: 8, reach: 1.4, ...L, windup: 0.45 },
+    hold: { kind: "melee", damage: 14, poise: 18, reach: 1.4, ...H, windup: 0.8 },
+  },
+  boneBow: {
+    id: "boneBow",
+    name: "Creaky Crossbow",
+    flavor: "Fires slowly. Complains constantly.",
+    category: "focus",
+    twoHanded: false,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: {
+      kind: "projectile",
+      damage: 6,
+      poise: 5,
+      speed: 20,
+      range: 22,
+      radius: 0.2,
+      windup: 0.75,
+      recovery: 0.6,
+      stamina: 10,
+    },
+    hold: {
+      kind: "projectile",
+      damage: 10,
+      poise: 10,
+      speed: 24,
+      range: 22,
+      radius: 0.2,
+      windup: 1.1,
+      recovery: 0.7,
+      stamina: 18,
+    },
+  },
+  goblinClub: {
+    id: "goblinClub",
+    name: "Big Stick",
+    flavor: "The goblin's entire philosophy.",
+    category: "melee",
+    twoHanded: true,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: { kind: "melee", damage: 12, poise: 30, reach: 1.9, ...L, windup: 0.7, recovery: 0.5 },
+    hold: { kind: "melee", damage: 22, poise: 55, reach: 2.0, ...H, windup: 1.1, recovery: 0.7 },
+  },
+  bossCleaver: {
+    id: "bossCleaver",
+    name: "Cleaver of Unreasonable Size",
+    flavor: "Compensating for something. Possibly a skeleton.",
+    category: "melee",
+    twoHanded: true,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: { kind: "melee", damage: 18, poise: 35, reach: 2.8, ...L, windup: 0.75, recovery: 0.55 },
+    hold: { kind: "melee", damage: 32, poise: 60, reach: 3.0, ...H, windup: 1.2, recovery: 0.8 },
+  },
+  boneStaff: {
+    id: "boneStaff",
+    name: "Staff of Bad Ideas",
+    flavor: "Mostly shoots skulls. Sometimes shoots more skulls.",
+    category: "focus",
+    twoHanded: false,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: {
+      kind: "projectile",
+      damage: 9,
+      poise: 8,
+      speed: 18,
+      range: 24,
+      radius: 0.35,
+      windup: 0.6,
+      recovery: 0.4,
+      stamina: 10,
+    },
+    hold: {
+      kind: "beam",
+      dps: 14,
+      poisePerSec: 10,
+      range: 18,
+      windup: 0.9,
+      maxChannel: 2.2,
+      recovery: 0.6,
+      stamina: 20,
+    },
+  },
+  dragonBite: {
+    id: "dragonBite",
+    name: "Dragon Jaws",
+    flavor: "All teeth. No dental plan.",
+    category: "melee",
+    twoHanded: true,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: { kind: "melee", damage: 22, poise: 40, reach: 3.2, ...L, windup: 0.65, recovery: 0.6 },
+    hold: { kind: "melee", damage: 38, poise: 70, reach: 3.6, ...H, windup: 1.1, recovery: 0.9 },
+  },
+  dragonBreath: {
+    id: "dragonBreath",
+    name: "Fire Breath",
+    flavor: "Spicy. Very spicy.",
+    category: "focus",
+    twoHanded: false,
+    blocksAsShield: false,
+    enemyOnly: true,
+    tap: {
+      kind: "projectile",
+      damage: 14,
+      poise: 15,
+      speed: 16,
+      range: 26,
+      radius: 0.6,
+      windup: 0.8,
+      recovery: 0.6,
+      stamina: 10,
+    },
+    hold: {
+      kind: "beam",
+      dps: 22,
+      poisePerSec: 12,
+      range: 12,
+      windup: 1.0,
+      maxChannel: 2.5,
+      recovery: 1.0,
+      stamina: 25,
+    },
+  },
 };
 
-export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
+/** Items players can own and equip. */
+export const ITEM_IDS = (Object.keys(ITEMS) as ItemId[]).filter((id) => !ITEMS[id].enemyOnly) as PlayerItemId[];
+
+export function isPlayerItem(id: string): id is PlayerItemId {
+  return id in ITEMS && !ITEMS[id as ItemId].enemyOnly;
+}
