@@ -20,6 +20,8 @@ type Hooks = {
 
 test("splash → new character → gear → mode wizard → match", async ({ page }) => {
   const errors = watchErrors(page);
+  // Offline guest path: no API (local saves, every item available).
+  await page.route("**/api/**", (r) => r.abort());
   await page.goto("/");
   await expect(page.locator(".splash .press")).toBeVisible();
   await page.keyboard.press("Space");
@@ -69,5 +71,5 @@ test("splash → new character → gear → mode wizard → match", async ({ pag
   await expect(page.locator("#mm-continue")).toContainText("Pip the Lukewarm");
   await page.click("#mm-load");
   await expect(page.locator(".slot[data-id]")).toHaveCount(1);
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => !e.includes("net::ERR_FAILED"))).toEqual([]);
 });

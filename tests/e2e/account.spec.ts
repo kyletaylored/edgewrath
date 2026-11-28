@@ -15,6 +15,19 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
+test("first visit becomes a guest account with the full economy", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(`${base}/?menu`);
+  await expect(page.locator(".acct")).toContainText("guest, no sign-in");
+  await expect(page.locator("#mm-shop")).toBeEnabled();
+  const me = await page.evaluate(() => fetch("/api/session").then((r) => r.json()));
+  expect(me.me.account.kind).toBe("guest");
+  // Reload: same guest (cookie), no second account.
+  await page.reload();
+  await expect(page.locator(".acct")).toContainText(me.me.account.name);
+  expect(errors).toEqual([]);
+});
+
 test("dev login → create character with trait → stash gear → shop buy/sell", async ({ page }) => {
   const errors = watchErrors(page);
   const user = `pw${Date.now().toString(36)}`;

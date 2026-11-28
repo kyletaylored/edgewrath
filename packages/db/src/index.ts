@@ -35,6 +35,7 @@ export interface AccountRow {
   display_name: string;
   avatar: string | null;
   created_at: number;
+  kind?: "discord" | "dev" | "guest";
 }
 
 export interface StashRow {
@@ -87,6 +88,8 @@ export function newId(prefix: string): string {
 
 export const SESSION_COOKIE = "ew_session";
 export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+/** Guests have no way to sign back in, so their cookie lives much longer. */
+export const GUEST_SESSION_TTL_MS = 365 * 24 * 3600 * 1000;
 
 export function randomToken(): string {
   const b = new Uint8Array(32);
@@ -111,13 +114,41 @@ export function readCookie(header: string | null, name: string): string | null {
   return null;
 }
 
-export async function createSession(db: D1Database, accountId: string, now = Date.now()): Promise<string> {
+export async function createSession(
+  db: D1Database,
+  accountId: string,
+  now = Date.now(),
+  ttl = SESSION_TTL_MS,
+): Promise<string> {
   const token = randomToken();
   await db
     .prepare("INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await hashToken(token), accountId, now, now + SESSION_TTL_MS)
+    .bind(await hashToken(token), accountId, now, now + ttl)
     .run();
   return token;
+}
+
+/** A no-auth guest account with the full economy (wallet, stash, rewards). */
+export async function createGuestAccount(db: D1Database, now = Date.now()): Promise<AccountRow> {
+  const id = newId("acc");
+  const tag = id.slice(-4).toUpperCase();
+  const displayName = `Guest ${tag}`;
+  await db.batch([
+    db
+      .prepare("INSERT INTO accounts (id, display_name, kind, created_at) VALUES (?, ?, 'guest', ?)")
+      .bind(id, displayName, now),
+    db.prepare("INSERT INTO wallet (account_id, gold) VALUES (?, ?)").bind(id, STARTING_GOLD),
+    db.prepare("INSERT INTO ratings (account_id) VALUES (?)").bind(id),
+  ]);
+  return {
+    id,
+    discord_id: null,
+    dev_name: null,
+    display_name: displayName,
+    avatar: null,
+    created_at: now,
+    kind: "guest",
+  };
 }
 
 /** Account for a request's session cookie, or null. */
@@ -154,8 +185,8 @@ export async function upsertAccount(
   const id = newId("acc");
   await db.batch([
     db
-      .prepare(`INSERT INTO accounts (id, ${col}, display_name, avatar, created_at) VALUES (?, ?, ?, ?, ?)`)
-      .bind(id, key, identity.displayName, identity.avatar ?? null, now),
+      .prepare(`INSERT INTO accounts (id, ${col}, display_name, avatar, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(id, key, identity.displayName, identity.avatar ?? null, identity.discordId ? "discord" : "dev", now),
     db.prepare("INSERT INTO wallet (account_id, gold) VALUES (?, ?)").bind(id, STARTING_GOLD),
     db.prepare("INSERT INTO ratings (account_id) VALUES (?)").bind(id),
   ]);

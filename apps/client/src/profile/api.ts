@@ -33,7 +33,7 @@ export interface StashItem {
 }
 
 export interface Me {
-  account: { id: string; name: string; avatar: string | null };
+  account: { id: string; name: string; avatar: string | null; kind: "discord" | "dev" | "guest" };
   wallet: { gold: number; materials: Record<string, number> };
   characters: ServerCharacter[];
   stash: StashItem[];
@@ -76,6 +76,7 @@ export const api = {
   config: () => call<{ discord: boolean; devLogin: boolean }>("/api/config"),
   me: () => call<Me>("/api/me"),
   session: () => call<{ me: Me | null }>("/api/session"),
+  guest: () => call<Me>("/api/auth/guest", { method: "POST", body: "{}" }),
   devLogin: (name: string) => call<Me>("/api/auth/dev", { method: "POST", body: JSON.stringify({ name }) }),
   logout: () => call<{ ok: true }>("/api/auth/logout", { method: "POST", body: "{}" }),
   createCharacter: (c: {

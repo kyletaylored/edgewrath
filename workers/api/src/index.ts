@@ -13,8 +13,10 @@ import {
   buy,
   type CharacterRow,
   createCharacter,
+  createGuestAccount,
   createSession,
   GameError,
+  GUEST_SESSION_TTL_MS,
   getCharacter,
   hashToken,
   listStash,
@@ -47,9 +49,9 @@ const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
 
 const devLoginAllowed = (env: Env) => ["dev", "local", "test"].includes(env.ENVIRONMENT);
 
-function sessionCookie(token: string, req: Request): string {
+function sessionCookie(token: string, req: Request, ttl = SESSION_TTL_MS): string {
   const secure = new URL(req.url).protocol === "https:" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`;
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ttl / 1000)}${secure}`;
 }
 
 function clearCookie(name: string): string {
@@ -85,7 +87,7 @@ async function me(env: Env, account: AccountRow) {
     env.DB.prepare("SELECT * FROM characters WHERE account_id = ? ORDER BY slot").bind(account.id).all<CharacterRow>(),
   ]);
   return {
-    account: { id: account.id, name: account.display_name, avatar: account.avatar },
+    account: { id: account.id, name: account.display_name, avatar: account.avatar, kind: account.kind ?? "discord" },
     wallet,
     characters: chars.results.map((c) => characterJson(c, stash)),
     stash: stash.map(stashJson),
@@ -131,6 +133,15 @@ async function route(req: Request, env: Env): Promise<Response> {
     const account = await upsertAccount(env.DB, { devName: name, displayName: `${name} (dev)` });
     const token = await createSession(env.DB, account.id);
     return json(await me(env, account), 200, { "Set-Cookie": sessionCookie(token, req) });
+  }
+
+  // Guest mode: an account with no sign-in. Reuses the current session if there is one.
+  if (path === "/api/auth/guest" && method === "POST") {
+    const existing = await accountFromRequest(env.DB, req);
+    if (existing) return json(await me(env, existing));
+    const account = await createGuestAccount(env.DB);
+    const token = await createSession(env.DB, account.id, Date.now(), GUEST_SESSION_TTL_MS);
+    return json(await me(env, account), 201, { "Set-Cookie": sessionCookie(token, req, GUEST_SESSION_TTL_MS) });
   }
 
   if (path === "/api/auth/discord" && method === "GET") {

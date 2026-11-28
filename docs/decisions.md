@@ -151,8 +151,12 @@ in-game debug overlay.
 - **D-055** Dev login (`?devUser=<name>` or the main-menu field) is enabled only when `ENVIRONMENT` is `dev`,
   `local` or `test`. Discord OAuth (`identify` scope) is fully implemented. It turns on once
   `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are set as secrets on `edgewrath-api`.
-- **D-056** Without a session the game runs in guest mode: local saves, every item at Iron, offline modes, and
-  unrewarded online play.
+- **D-056** **Guest mode needs no sign-in.** The first time the main menu loads online, the client calls
+  `POST /api/auth/guest`. That creates a real server account (`kind = 'guest'`, "Guest ABCD") with a 365-day
+  HttpOnly session cookie and the full economy: wallet, stash, shop, server-paid rewards. "Forget guest" asks
+  for confirmation because the account can't be recovered. When the API can't be reached, the client falls back
+  to local saves: every item at Iron, offline modes, unrewarded online play. Not yet done: rate-limiting guest
+  creation (Turnstile or Workers Rate Limiting) before production, and linking a guest to Discord later.
 - **D-057** New code is shared server logic in `packages/db` (not in the PRD's layout). It is used by both
   Workers, so the economy rules exist once.
 - **D-058** All Workers use compatibility date `2026-08-15`. That is the newest date the

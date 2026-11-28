@@ -365,6 +365,12 @@ export class Account {
     this.emit();
   }
 
+  /** Guest mode: a server account with no sign-in, kept by a long-lived cookie. */
+  async playAsGuest(): Promise<void> {
+    this.me = await api.guest();
+    this.emit();
+  }
+
   async devLogin(name: string): Promise<void> {
     this.me = await api.devLogin(name);
     this.emit();

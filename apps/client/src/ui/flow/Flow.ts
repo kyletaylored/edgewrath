@@ -246,7 +246,15 @@ export class Flow {
       const avatar = a.me.account.avatar
         ? `<img src="${esc(a.me.account.avatar)}" alt="" />`
         : `<span class="av">${esc(a.me.account.name[0] ?? "?")}</span>`;
-      return `<div class="acct">${avatar}<div><b>${esc(a.me.account.name)}</b><small>🪙 ${a.me.wallet.gold} gold</small></div><button id="ac-out" class="mini">Sign out</button></div>`;
+      const guest = a.me.account.kind === "guest";
+      const dev = a.config.devLogin
+        ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
+        : "";
+      return `<div class="acct">${avatar}<div><b>${esc(a.me.account.name)}</b><small>🪙 ${a.me.wallet.gold} gold${guest ? " · guest, no sign-in" : ""}</small></div>${
+        guest
+          ? `<button id="ac-forget" class="mini" title="Your guest account lives in this browser's cookie">Forget guest</button>${dev}`
+          : `<button id="ac-out" class="mini">Sign out</button>`
+      }</div>`;
     }
     if (!a.config.online)
       return `<div class="acct guest"><div><b>Guest</b><small>Offline · local saves only</small></div></div>`;
@@ -256,12 +264,29 @@ export class Flow {
     const dev = a.config.devLogin
       ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
       : "";
-    return `<div class="acct guest"><div><b>Guest</b><small>Sign in to keep gold, XP and gear</small></div>${discord}${dev}</div>`;
+    return `<div class="acct guest"><div><b>Not playing yet</b><small>Guests keep gold, XP and gear</small></div><button id="ac-guest" class="mini primary">Play as guest</button>${discord}${dev}</div>`;
   }
 
   private bindAccountChip(after: () => void): void {
     const a = this.deps.account;
     this.on("#ac-out", "click", async () => {
+      await a.logout();
+      after();
+    });
+    this.on("#ac-guest", "click", async () => {
+      try {
+        await a.playAsGuest();
+        after();
+      } catch (e) {
+        this.toast((e as Error).message, "bad");
+      }
+    });
+    this.on("#ac-forget", "click", async (_e, el) => {
+      if (!el.dataset.armed) {
+        el.dataset.armed = "1";
+        el.textContent = "Lose this guest forever?";
+        return;
+      }
       await a.logout();
       after();
     });
@@ -331,7 +356,19 @@ export class Flow {
 
   // ------------------------------------------------------------ main menu
 
+  private guestTried = false;
+
   mainMenu(message?: string): void {
+    // Online and not signed in: become a guest automatically (no sign-in needed).
+    const acct = this.deps.account;
+    if (acct.config.online && !acct.me && !this.guestTried) {
+      this.guestTried = true;
+      void acct
+        .playAsGuest()
+        .catch(() => {})
+        .finally(() => this.mainMenu(message));
+      return;
+    }
     this.attract();
     const roster = this.roster;
     const last = roster.last();

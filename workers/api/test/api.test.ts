@@ -56,6 +56,29 @@ describe("auth", () => {
   });
 });
 
+describe("guest accounts", () => {
+  it("creates a no-auth guest with the full economy, and reuses the session", async () => {
+    const res = await SELF.fetch(`${BASE}/api/auth/guest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(res.status).toBe(201);
+    const cookieHeader = res.headers.get("Set-Cookie") ?? "";
+    expect(cookieHeader).toMatch(/Max-Age=31536000/);
+    const cookie = cookieHeader.split(";")[0] ?? "";
+    const me = (await res.json()) as { account: { name: string; kind: string }; wallet: { gold: number } };
+    expect(me.account.kind).toBe("guest");
+    expect(me.account.name).toMatch(/^Guest /);
+    expect(me.wallet.gold).toBe(STARTING_GOLD);
+    const again = await api(cookie, "/api/auth/guest", { method: "POST", body: "{}" });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { account: { name: string } }).account.name).toBe(me.account.name);
+    const buy = await api(cookie, "/api/shop/buy", { method: "POST", body: JSON.stringify({ sku: "item:sword:0" }) });
+    expect(buy.status).toBe(200);
+  });
+});
+
 describe("characters", () => {
   it("creates a character with the starter kit and caps at 5 slots", async () => {
     const cookie = await login("bob");
