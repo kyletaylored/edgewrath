@@ -1,5 +1,5 @@
 import { Color3, type Engine, Matrix, Vector3 } from "@babylonjs/core";
-import { BLESSINGS, CLASSES, ENEMIES, ROUND_WIN_LINES, TAUNT_LINES, TICK_DT } from "@edgewrath/content";
+import { ARENA_RADIUS, BLESSINGS, CLASSES, ENEMIES, ROUND_WIN_LINES, TAUNT_LINES, TICK_DT } from "@edgewrath/content";
 import {
   type ActionState,
   createFighter,
@@ -288,6 +288,13 @@ export class Session {
       2.4 + spread * 0.1,
       mz + Math.cos(this.cinematicYaw) * -dist,
     );
+    // Stay inside the podium wall: the stands start just past the camera's reach.
+    const r = Math.hypot(target.x, target.z);
+    const maxR = ARENA_RADIUS + 3;
+    if (r > maxR) {
+      target.x *= maxR / r;
+      target.z *= maxR / r;
+    }
     Vector3.LerpToRef(cam.position, target, Math.min(1, dt * 2), cam.position);
     // Shift so the action sits in the part of the screen the menu leaves free.
     const right = new Vector3(Math.cos(this.cinematicYaw), 0, -Math.sin(this.cinematicYaw));
@@ -493,6 +500,8 @@ export class Session {
     if (m.phase === "fighting") {
       this.hud.announce("Fight", 0.9);
       audio.play("fight");
+      this.world.cheer(0.5);
+      audio.play("crowd", { gain: 0.5 });
     }
     if (m.phase === "roundEnd") {
       const w = m.roundWinner;
@@ -506,6 +515,8 @@ export class Session {
       const cls = frame.fighters[winner]?.loadout.cls;
       this.hud.announce(winner === localId ? "Victory" : `Defeat. The ${cls ? CLASSES[cls].name : "foe"} wins`, 3);
       audio.play(winner === localId ? "victory" : "defeat");
+      this.world.cheer(1);
+      audio.play("crowd", { gain: 1 });
       window.setTimeout(() => this.callbacks.onMatchEnd(winner, localId), 1500);
     }
   }
@@ -518,6 +529,7 @@ export class Session {
     this.fx.onEvent(e);
     if (this.demo) return; // keep menus clean: no popups or sounds from the attract-mode demo
     this.sound(e, frame);
+    this.crowdReacts(e, frame);
     switch (e.type) {
       case "hit": {
         const tp = this.poseOf(frame, e.target);
@@ -622,6 +634,33 @@ export class Session {
       default:
         break;
     }
+  }
+
+  /** The stands react to big moments: crits, knockouts, guard breaks, smites, boss waves. */
+  private crowdReacts(e: SimEvent, frame: RenderFrame): void {
+    const amount =
+      e.type === "hit"
+        ? e.crit
+          ? 0.55
+          : e.fumble
+            ? 0.3
+            : 0.06
+        : e.type === "ko"
+          ? frame.horde && e.fighter !== frame.localId
+            ? 0.12
+            : 0.9
+          : e.type === "guardBreak" || e.type === "smite" || e.type === "sneak"
+            ? 0.4
+            : e.type === "parry"
+              ? 0.25
+              : e.type === "waveStart" && e.boss
+                ? 0.7
+                : e.type === "waveCleared"
+                  ? 0.5
+                  : 0;
+    if (!amount) return;
+    this.world.cheer(amount);
+    if (amount >= 0.25) audio.play("crowd", { gain: Math.min(1, 0.35 + amount * 0.7) });
   }
 
   /** Stereo position of a fighter on screen, -1..1. */

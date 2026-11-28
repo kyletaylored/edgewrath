@@ -261,6 +261,19 @@ in-game debug overlay.
   recording: each eighth note is scheduled from `tick × TICK_DT`, so the kick lands exactly where the sim counts a
   beat (measured within 5 ms under frame jitter). It plays whenever a Bard is in the fight and stops on pause or at
   match end.
+- **D-084** Mouse buttons are read from pointer events (`pointerdown`/`pointerup`, mirrored from the `buttons`
+  mask), not mouse events. Babylon calls `preventDefault` on the canvas's `pointerdown`, which suppresses the
+  compatibility `mousedown`, so clicks never attacked and pointer lock (mouse look) was never requested. Covered by
+  a real-mouse e2e test.
+- **D-085** Light armor's dodge is a forward roll on the KayKit rigs too. KayKit's `Dodge_*` clips are a hop, so the
+  model is parented to a hip-height pivot that tumbles once around the axis across the direction of travel, holding
+  the tucked frame of `Dodge_Forward`. Medium (sidestep) and heavy (shoulder) keep their clips.
+- **D-086** The arena is a sand-floored colosseum at golden hour (`render/World.ts`): the 1.1 m fighting barrier at
+  ARENA_RADIUS + 0.6 with braziers, a sand walkway, a 3.2 m podium wall with gates at 15.9 m (beyond the camera's
+  ARENA_RADIUS + 3 clamp, so the stands never clip the view), nine tiers of seating and an arcade with pennants.
+  About a thousand faceless seated figures are one merged mesh drawn as tinted thin instances; they hop on crits,
+  knockouts, guard breaks, parries and boss waves, with a synthesized crowd roar. Textures are canvas-painted, so
+  the scene still needs no downloads. Gameplay geometry is unchanged.
 
 ## M1 acceptance status
 

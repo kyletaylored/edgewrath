@@ -48,7 +48,8 @@ export type Cue =
   | "uiClick"
   | "uiConfirm"
   | "uiBack"
-  | "dice";
+  | "dice"
+  | "crowd";
 
 type Bus = "sfx" | "ui" | "music";
 const UI_CUES = new Set<Cue>(["uiHover", "uiClick", "uiConfirm", "uiBack", "dice"]);
@@ -526,6 +527,20 @@ export class GameAudio {
       case "blessing":
         [76, 81, 83, 88].forEach((n, i) => {
           this.tone(t, d, { at: i * 0.07, f0: midi(n), dur: 0.9, gain: 0.07 * g, attack: 0.06 });
+        });
+        break;
+      case "crowd":
+        // A roar: several broad noise bands swelling and fading, scaled by how big the moment was.
+        [320, 650, 1250, 2400].forEach((f, i) => {
+          this.noise(t, d, {
+            at: i * 0.03,
+            f0: f * 0.9,
+            f1: f * 1.15,
+            q: 0.9,
+            dur: 1.4 + g * 0.8,
+            gain: (0.16 - i * 0.03) * g,
+            attack: 0.25,
+          });
         });
         break;
       case "uiHover":

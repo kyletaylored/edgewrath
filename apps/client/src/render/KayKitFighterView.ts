@@ -6,10 +6,12 @@ import {
   type Mesh,
   MeshBuilder,
   PBRMaterial,
+  Quaternion,
   type Scene,
   type ShadowGenerator,
   StandardMaterial,
-  type TransformNode,
+  TransformNode,
+  Vector3,
 } from "@babylonjs/core";
 import { ITEMS, type ItemId } from "@edgewrath/content";
 import { type Fighter, handItem } from "@edgewrath/sim";
@@ -42,6 +44,8 @@ const ITEM_MODEL_FOR: Partial<Record<ItemId, ItemModelKey>> = {
 
 /** Height the KayKit rigs are scaled to (meters). */
 const TARGET_HEIGHT = 1.85;
+/** Height of the roll's hub above the ground (about the hips). */
+const ROLL_HUB = 0.85;
 
 interface Playing {
   name: string;
@@ -57,6 +61,8 @@ export class KayKitFighterView implements FighterViewLike {
   readonly kind = "kaykit";
   private inst: InstantiatedEntries;
   private root: TransformNode;
+  /** Parent of the model at hip height, so a dodge roll can tumble the whole body around its middle. */
+  private pivot: TransformNode;
   private groups = new Map<string, AnimationGroup>();
   private current: Playing | null = null;
   private handslots: [TransformNode | null, TransformNode | null] = [null, null];
@@ -90,6 +96,8 @@ export class KayKitFighterView implements FighterViewLike {
     this.inst = container.instantiateModelsToScene((n) => `${prefix}${n}`, true, { doNotInstantiate: true });
     const root = this.inst.rootNodes[0] as TransformNode;
     this.root = root;
+    this.pivot = new TransformNode(`${prefix}pivot`, scene);
+    root.parent = this.pivot;
     for (const g of this.inst.animationGroups) {
       g.stop();
       this.groups.set(g.name.replace(prefix, ""), g);
@@ -282,7 +290,9 @@ export class KayKitFighterView implements FighterViewLike {
     this.time += dt;
     this.syncItems(f);
     this.applyLook();
-    this.root.position.set(pose.x, 0, pose.z);
+    this.pivot.position.set(pose.x, ROLL_HUB, pose.z);
+    this.pivot.rotationQuaternion = null;
+    this.root.position.set(0, -ROLL_HUB, 0);
     // KayKit rigs face +Z after the glTF loader's handedness conversion, like our facing 0.
     this.root.rotationQuaternion = null;
     this.root.rotation.set(0, pose.face, 0);
@@ -316,7 +326,20 @@ export class KayKitFighterView implements FighterViewLike {
             : side > 0
               ? "Dodge_Right"
               : "Dodge_Left";
-      this.scrub(clip, d.t / d.duration);
+      const p = d.t / d.duration;
+      if (f.loadout.armor === "light") {
+        // Light armor rolls (PRD §3.4): KayKit's dodge clips are a hop, so tuck into the forward dodge pose and
+        // tumble the whole body once around its middle, in the direction of travel.
+        this.scrub("Dodge_Forward", 0.35);
+        const len = Math.hypot(d.dx, d.dz) || 1;
+        const axis = new Vector3(d.dz / len, 0, -d.dx / len);
+        const ease = p * p * (3 - 2 * p);
+        this.pivot.rotationQuaternion = Quaternion.RotationAxis(axis, ease * Math.PI * 2);
+        // Drop the hub mid-roll so the head clears the floor when upside down.
+        this.pivot.position.y = ROLL_HUB - Math.sin(p * Math.PI) * 0.3;
+      } else {
+        this.scrub(clip, p);
+      }
     } else if (a) {
       const total = a.windup + a.active + a.recovery;
       const p = a.t / total;
@@ -386,5 +409,6 @@ export class KayKitFighterView implements FighterViewLike {
   dispose(): void {
     for (const it of this.items) it?.dispose();
     this.inst.dispose();
+    this.pivot.dispose();
   }
 }

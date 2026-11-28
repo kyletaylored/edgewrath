@@ -105,8 +105,11 @@ export class InputManager {
       this.keys.clear();
       this.mouseButtons.clear();
     });
-    canvas.addEventListener("mousedown", this.onMouseDown);
-    window.addEventListener("mouseup", (e) => this.mouseButtons.delete(e.button));
+    // Pointer events, not mouse events: Babylon calls preventDefault on the canvas's pointerdown, and a
+    // cancelled pointerdown suppresses the compatibility mousedown, so mouse attacks and pointer lock never fired.
+    canvas.addEventListener("pointerdown", this.onPointerDown);
+    window.addEventListener("pointerup", this.syncButtons);
+    window.addEventListener("pointermove", this.syncButtons);
     window.addEventListener("mousemove", this.onMouseMove);
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   }
@@ -135,8 +138,20 @@ export class InputManager {
     this.keys.delete(e.code);
   };
 
-  private onMouseDown = (e: MouseEvent): void => {
+  /** Mirror the held mouse buttons from a pointer event's `buttons` mask (also catches chorded presses). */
+  private syncButtons = (e: PointerEvent): void => {
+    if (e.pointerType !== "mouse") return;
+    if (e.type === "pointermove" && document.pointerLockElement !== this.canvas && this.mouseButtons.size === 0) return;
+    this.mouseButtons.clear();
+    if (e.buttons & 1) this.mouseButtons.add(0);
+    if (e.buttons & 2) this.mouseButtons.add(2);
+    if (e.buttons & 4) this.mouseButtons.add(1);
+  };
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType !== "mouse") return;
     if (e.button === 1) e.preventDefault();
+    this.syncButtons(e);
     this.mouseButtons.add(e.button);
     this.setDevice("kbm");
     if (this.enabled && document.pointerLockElement !== this.canvas) {

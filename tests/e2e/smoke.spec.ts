@@ -204,3 +204,30 @@ test("a Bard in the fight brings the backing track, and M mutes it", async ({ pa
   await page.keyboard.press("KeyM");
   expect(errors).toEqual([]);
 });
+
+test("real mouse clicks attack and mouse movement turns the camera", async ({ page }) => {
+  await page.goto("/?autostart=offline&seed=7&ai=dummy&training");
+  await waitForFight(page);
+  type M = { audio: { heard: string[] }; session: { rig: { yaw: number } } };
+  const read = () =>
+    page.evaluate(() => {
+      const h = (window as unknown as { __edgewrath: M }).__edgewrath;
+      return { swings: h.audio.heard.filter((c) => c.startsWith("swing")).length, yaw: h.session.rig.yaw };
+    });
+  await page.mouse.move(640, 360);
+  await page.mouse.down();
+  await page.waitForTimeout(60);
+  await page.mouse.up();
+  expect(await page.evaluate(() => document.pointerLockElement?.id)).toBe("game");
+  await page.mouse.move(900, 360, { steps: 10 });
+  await page.waitForTimeout(150);
+  const a = await read();
+  expect(a.swings).toBe(1);
+  expect(Math.abs(a.yaw)).toBeGreaterThan(0.1);
+  await page.waitForTimeout(1500);
+  await page.mouse.down({ button: "right" });
+  await page.waitForTimeout(60);
+  await page.mouse.up({ button: "right" });
+  await page.waitForTimeout(600);
+  expect((await read()).swings).toBe(2);
+});
