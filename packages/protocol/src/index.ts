@@ -55,6 +55,8 @@ export type ServerMessage =
       gold: number;
       xp: number;
       level: number;
+      /** Ranked: the new rating. */
+      rating?: number;
       /** Horde runs: wave reached and materials gained. */
       wave?: number;
       drops?: Record<string, number>;
@@ -63,8 +65,11 @@ export type ServerMessage =
 
 // ---------------------------------------------------------------- matchmaker
 
-export type MatchmakerClientMessage = { t: "queue" } | { t: "leave" };
-export type MatchmakerServerMessage = { t: "queued"; waiting: number } | { t: "matched"; room: string };
+export type MatchmakerClientMessage = { t: "queue"; mode?: "casual" | "ranked"; characterId?: string } | { t: "leave" };
+export type MatchmakerServerMessage =
+  | { t: "queued"; waiting: number; mode?: "casual" | "ranked"; value?: number; window?: number }
+  | { t: "matched"; room: string; mode?: "casual" | "ranked" }
+  | { t: "error"; message: string };
 
 // ---------------------------------------------------------------- snapshot packing
 

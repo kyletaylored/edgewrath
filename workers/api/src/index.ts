@@ -6,7 +6,7 @@
  * Rule (PRD §4.5): no endpoint here accepts a fight outcome from the client.
  * Only the realtime Durable Objects write rewards.
  */
-import { MYTHIC, SELL_BACK, xpToNext } from "@edgewrath/content";
+import { MYTHIC, RANKED_SKILL_BUDGET, respecGold, SELL_BACK, skillPoints, xpToNext } from "@edgewrath/content";
 import {
   type AccountRow,
   accountFromRequest,
@@ -22,12 +22,17 @@ import {
   getCharacter,
   hashToken,
   listStash,
+  loadoutGearScore,
   parseLoadout,
+  parseSkills,
+  ratingOf,
   readCookie,
   resolveLoadout,
+  respec,
   SESSION_COOKIE,
   SESSION_TTL_MS,
   type StashRow,
+  saveSkills,
   sell,
   shopToday,
   upsertAccount,
@@ -75,6 +80,11 @@ function characterJson(c: CharacterRow, stash: StashRow[]) {
     losses: c.losses,
     loadout: parseLoadout(c.loadout),
     resolved: resolveLoadout(c, stash),
+    skills: parseSkills(c.skills),
+    skillPoints: skillPoints(c.level),
+    rankedBudget: RANKED_SKILL_BUDGET,
+    respecCost: respecGold(c.level),
+    gearScore: Math.round(loadoutGearScore(resolveLoadout(c, stash)) * 100) / 100,
   };
 }
 
@@ -90,16 +100,18 @@ function stashJson(s: StashRow) {
 }
 
 async function me(env: Env, account: AccountRow) {
-  const [wallet, stash, chars] = await Promise.all([
+  const [wallet, stash, chars, rating] = await Promise.all([
     walletOf(env.DB, account.id),
     listStash(env.DB, account.id),
     env.DB.prepare("SELECT * FROM characters WHERE account_id = ? ORDER BY slot").bind(account.id).all<CharacterRow>(),
+    ratingOf(env.DB, account.id),
   ]);
   return {
     account: { id: account.id, name: account.display_name, avatar: account.avatar, kind: account.kind ?? "discord" },
     wallet,
     characters: chars.results.map((c) => characterJson(c, stash)),
     stash: stash.map(stashJson),
+    rating,
   };
 }
 
@@ -238,10 +250,21 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json({ character: characterJson(c, await listStash(env.DB, account.id)), me: await me(env, account) }, 201);
   }
 
-  const charMatch = path.match(/^\/api\/characters\/([\w-]+)(\/loadout)?$/);
+  const charMatch = path.match(/^\/api\/characters\/([\w-]+)(\/loadout|\/skills|\/respec)?$/);
   if (charMatch) {
     const id = charMatch[1] as string;
-    if (charMatch[2] && method === "PUT") {
+    if (charMatch[2] === "/skills" && method === "PUT") {
+      const skills = await saveSkills(env.DB, account.id, id, await body(req));
+      return json({
+        skills,
+        character: characterJson(await getCharacter(env.DB, account.id, id), await listStash(env.DB, account.id)),
+      });
+    }
+    if (charMatch[2] === "/respec" && method === "POST") {
+      const cost = await respec(env.DB, account.id, id);
+      return json({ cost, me: await me(env, account) });
+    }
+    if (charMatch[2] === "/loadout" && method === "PUT") {
       await getCharacter(env.DB, account.id, id);
       const stash = await listStash(env.DB, account.id);
       const loadout = validateLoadout(await body(req), stash);

@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { CORE_STOCK, STARTING_GOLD } from "@edgewrath/content";
-import { recordHordeRun, recordMatch } from "@edgewrath/db";
+import { glickoUpdate, recordHordeRun, recordMatch } from "@edgewrath/db";
 import { describe, expect, it } from "vitest";
 
 const BASE = "https://edgewrath.test";
@@ -53,6 +53,94 @@ describe("auth", () => {
       body: JSON.stringify({ sku: "item:sword:0" }),
     });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("skills, respec and ranked", () => {
+  it("adds casual skills within level points, needs a respec to remove, ranked gets 20 free points", async () => {
+    const cookie = await login("sam");
+    const { character } = await newCharacter(cookie);
+    const put = (b: unknown) =>
+      api(cookie, `/api/characters/${character.id}/skills`, { method: "PUT", body: JSON.stringify(b) });
+    expect((await put({ casual: ["barbarian.0.0"] })).status).toBe(200); // level 1 → 1 point
+    expect((await put({ casual: ["barbarian.0.0", "barbarian.0.1"] })).status).toBe(400); // over budget / locked
+    expect((await put({ casual: [] })).status).toBe(409); // removal needs respec
+    // Ranked: only level-1-unlocked nodes, up to 20 → one per branch at level 1.
+    const r = await put({ ranked: ["barbarian.0.0", "barbarian.1.0", "barbarian.2.0"] });
+    expect(r.status).toBe(200);
+    const accountId = (
+      await env.DB.prepare("SELECT account_id FROM characters WHERE id = ?")
+        .bind(character.id)
+        .first<{ account_id: string }>()
+    )?.account_id as string;
+    // Level the character to 20, then ranked can spend the full 20.
+    await env.DB.prepare("UPDATE characters SET level = 20 WHERE id = ?").bind(character.id).run();
+    const full = [
+      ...Array.from({ length: 8 }, (_, i) => `barbarian.0.${i}`),
+      ...Array.from({ length: 8 }, (_, i) => `barbarian.1.${i}`),
+      ...Array.from({ length: 4 }, (_, i) => `barbarian.2.${i}`),
+    ];
+    expect((await put({ ranked: full })).status).toBe(200);
+    expect((await put({ ranked: [...full, "barbarian.2.4"] })).status).toBe(400); // 21 points
+    // Respec costs 50 × level = 1000 gold.
+    expect((await api(cookie, `/api/characters/${character.id}/respec`, { method: "POST", body: "{}" })).status).toBe(
+      402,
+    );
+    await env.DB.prepare("UPDATE wallet SET gold = 1000 WHERE account_id = ?").bind(accountId).run();
+    const rs = (await (
+      await api(cookie, `/api/characters/${character.id}/respec`, { method: "POST", body: "{}" })
+    ).json()) as {
+      cost: number;
+      me: { wallet: { gold: number }; characters: { skills: { casual: string[]; ranked: string[] } }[] };
+    };
+    expect(rs.cost).toBe(1000);
+    expect(rs.me.wallet.gold).toBe(0);
+    expect(rs.me.characters[0]?.skills.casual).toEqual([]);
+    expect(rs.me.characters[0]?.skills.ranked).toHaveLength(20);
+  });
+
+  it("updates Glicko-2 ratings and per-class records after a ranked match", async () => {
+    const ca = await login("rankA");
+    const cb = await login("rankB");
+    const a = (await newCharacter(ca, "paladin")).character;
+    const b = (await newCharacter(cb, "rogue")).character;
+    const acc = async (id: string) =>
+      (await env.DB.prepare("SELECT account_id FROM characters WHERE id = ?").bind(id).first<{ account_id: string }>())
+        ?.account_id as string;
+    const [aa, ab] = [await acc(a.id), await acc(b.id)];
+    const res = { parries: 0, flawlessRounds: 0 };
+    const paid = await recordMatch(env.DB, {
+      id: "m_ranked_1",
+      room: "r",
+      mode: "ranked",
+      reason: "ko",
+      winnerSlot: 0,
+      players: [
+        { accountId: aa, characterId: a.id, result: { won: true, ...res }, forfeited: false },
+        { accountId: ab, characterId: b.id, result: { won: false, ...res }, forfeited: false },
+      ],
+      stats: {},
+    });
+    const expected = glickoUpdate({ rating: 1500, rd: 350, vol: 0.06 }, { rating: 1500, rd: 350, vol: 0.06 }, 1);
+    expect(paid[0]?.rating).toBe(Math.round(expected.rating));
+    expect(paid[1]?.rating).toBeLessThan(1500);
+    const meA = (await (await api(ca, "/api/me")).json()) as {
+      rating: { rating: number; classStats: Record<string, { w: number }> };
+    };
+    expect(meA.rating.rating).toBeGreaterThan(1500);
+    expect(meA.rating.classStats.paladin?.w).toBe(1);
+    // Replay is a no-op.
+    expect(
+      await recordMatch(env.DB, {
+        id: "m_ranked_1",
+        room: "r",
+        mode: "ranked",
+        reason: "ko",
+        winnerSlot: 0,
+        players: [null, null],
+        stats: {},
+      }),
+    ).toEqual([null, null]);
   });
 });
 

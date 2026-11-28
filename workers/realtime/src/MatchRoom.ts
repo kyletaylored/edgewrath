@@ -40,7 +40,12 @@ export class MatchRoom extends Server<Env> {
   private endedAt = 0;
   private auth = new Map<string, Promise<AccountRow | null>>();
 
-  override onStart(): void {
+  /** "ranked" rooms are created by the Matchmaker; room codes are always casual. */
+  private mode: "casual" | "ranked" = "casual";
+
+  override async onStart(props?: Record<string, unknown>): Promise<void> {
+    if (props?.mode === "ranked") await this.ctx.storage.put("mode", "ranked");
+    this.mode = (await this.ctx.storage.get<"casual" | "ranked">("mode")) ?? "casual";
     const rnd = new Uint32Array(1);
     crypto.getRandomValues(rnd);
     this.match = new ServerMatch((hashSeed(this.name) ^ (rnd[0] ?? 0)) >>> 0);
@@ -77,10 +82,15 @@ export class MatchRoom extends Server<Env> {
         let loadout: FighterLoadout = msg.loadout;
         let meta: SlotMeta | null = null;
         let key = st.key;
+        if (this.mode === "ranked" && !(account && msg.characterId)) {
+          this.send(conn, { t: "error", message: "Ranked needs a character on an account (guests count)." });
+          conn.close(4004, "ranked");
+          return;
+        }
         if (account && msg.characterId) {
           try {
             const ch = await getCharacter(this.env.DB, account.id, msg.characterId);
-            loadout = resolveLoadout(ch, await listStash(this.env.DB, account.id));
+            loadout = resolveLoadout(ch, await listStash(this.env.DB, account.id), { ranked: this.mode === "ranked" });
             meta = { accountId: account.id, characterId: ch.id };
             key = `acct:${account.id}`;
           } catch {
@@ -207,7 +217,7 @@ export class MatchRoom extends Server<Env> {
         paid = await recordMatch(this.env.DB, {
           id: newId("mtc"),
           room: this.name,
-          mode: "casual",
+          mode: this.mode,
           reason,
           winnerSlot: winner,
           players,

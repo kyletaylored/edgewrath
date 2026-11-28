@@ -10,6 +10,7 @@ import {
   type ClassId,
   CORE_STOCK,
   GEM_IDS,
+  gearScore,
   HORDE,
   ITEMS,
   type ItemId,
@@ -19,17 +20,22 @@ import {
   MYTHIC,
   type MythicId,
   PVP_REWARDS,
+  RANKED_SKILL_BUDGET,
+  respecGold,
   rotationFor,
   SELL_BACK,
   type ShopEntry,
   STARTER_ITEMS,
   STARTING_GOLD,
+  skillPoints,
   TRAITS,
   type TraitId,
   utcDay,
+  validateSkills,
   xpToNext,
 } from "@edgewrath/content";
 import type { FighterLoadout } from "@edgewrath/sim";
+import { glickoUpdate } from "./glicko.js";
 
 // ---------------------------------------------------------------- rows
 
@@ -372,9 +378,85 @@ export function validateLoadout(raw: unknown, stash: StashRow[]): StoredLoadout 
 }
 
 /** Turn a stored character into the sim's FighterLoadout (the authoritative source of tiers and traits). */
+// ---------------------------------------------------------------- skills (PRD §3.3)
+
+export interface StoredSkills {
+  casual: string[];
+  ranked: string[];
+}
+
+export function parseSkills(raw: string | null | undefined): StoredSkills {
+  try {
+    const v = JSON.parse(raw ?? "[]") as string[] | Partial<StoredSkills>;
+    if (Array.isArray(v)) return { casual: v, ranked: [] };
+    return { casual: v.casual ?? [], ranked: v.ranked ?? [] };
+  } catch {
+    return { casual: [], ranked: [] };
+  }
+}
+
+/**
+ * Save skill allocations. Casual: points = level, and nodes can only be added (removing needs a
+ * paid respec). Ranked: a flat 20-point budget over unlocked nodes, freely re-allocatable.
+ */
+export async function saveSkills(
+  db: D1Database,
+  accountId: string,
+  characterId: string,
+  body: { casual?: unknown; ranked?: unknown },
+): Promise<StoredSkills> {
+  const ch = await getCharacter(db, accountId, characterId);
+  const cur = parseSkills(ch.skills);
+  const next: StoredSkills = { ...cur };
+  const asList = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
+  const casual = asList(body.casual);
+  if (casual) {
+    const missing = cur.casual.filter((n) => !casual.includes(n));
+    if (missing.length) throw new GameError(409, "Removing skills needs a respec.");
+    const v = validateSkills(ch.class, casual, ch.level, skillPoints(ch.level));
+    if (!v.ok) throw new GameError(400, v.error);
+    next.casual = v.nodes;
+  }
+  const ranked = asList(body.ranked);
+  if (ranked) {
+    const v = validateSkills(ch.class, ranked, ch.level, RANKED_SKILL_BUDGET);
+    if (!v.ok) throw new GameError(400, v.error);
+    next.ranked = v.nodes;
+  }
+  await db
+    .prepare("UPDATE characters SET skills = ? WHERE id = ? AND account_id = ?")
+    .bind(JSON.stringify(next), characterId, accountId)
+    .run();
+  return next;
+}
+
+/** Respec: clear the casual tree for 50 gold × level, atomically. */
+export async function respec(db: D1Database, accountId: string, characterId: string): Promise<number> {
+  const ch = await getCharacter(db, accountId, characterId);
+  const cost = respecGold(ch.level);
+  const skills = parseSkills(ch.skills);
+  const [debit] = await db.batch([
+    db.prepare("UPDATE wallet SET gold = gold - ?1 WHERE account_id = ?2 AND gold >= ?1").bind(cost, accountId),
+    db
+      .prepare("UPDATE characters SET skills = ? WHERE id = ? AND account_id = ? AND changes() = 1")
+      .bind(JSON.stringify({ ...skills, casual: [] }), characterId, accountId),
+  ]);
+  if (!debit || debit.meta.changes !== 1) throw new GameError(402, `Respec costs ${cost} gold.`);
+  return cost;
+}
+
+/** Gear Score (PRD §6.9) of a resolved loadout: average tier over equipped slots, Mythic = 5. */
+export function loadoutGearScore(l: FighterLoadout): number {
+  const tiers: number[] = [];
+  if (l.armor !== "none") tiers.push(l.armorMythic ? 4 : (l.armorTier ?? 0));
+  for (const set of l.sets) for (const id of set) if (id) tiers.push(l.tiers?.[id] ?? 0);
+  return gearScore(tiers);
+}
+
 export function resolveLoadout(
-  c: Pick<CharacterRow, "class" | "trait" | "loadout"> & { appearance?: string },
+  c: Pick<CharacterRow, "class" | "trait" | "loadout"> & { appearance?: string; skills?: string },
   stash: StashRow[],
+  opts: { ranked?: boolean } = {},
 ): FighterLoadout {
   const byId = new Map(stash.map((s) => [s.id, s]));
   const stored = parseLoadout(c.loadout);
@@ -399,6 +481,8 @@ export function resolveLoadout(
     armorTier: armorRow?.tier ?? 0,
     ...(armorRow?.material && armorRow.material in MYTHIC ? { armorMythic: armorRow.material as MythicId } : {}),
     tint: c.appearance ? ((JSON.parse(c.appearance) as Appearance).tint ?? 0) : 0,
+    skills: opts.ranked ? parseSkills(c.skills).ranked : parseSkills(c.skills).casual,
+    ...(opts.ranked ? { ranked: true } : {}),
   };
 }
 
@@ -495,7 +579,7 @@ export function pvpReward(r: PvpResult): { gold: number; xp: number } {
 export interface MatchRecord {
   id: string;
   room: string;
-  mode: "casual";
+  mode: "casual" | "ranked";
   reason: "ko" | "forfeit";
   winnerSlot: number;
   players: ({ accountId: string; characterId: string; result: PvpResult; forfeited: boolean } | null)[];
@@ -527,7 +611,48 @@ export async function recordMatch(db: D1Database, m: MatchRecord, now = Date.now
         now,
       ),
   ];
-  const paid: ({ gold: number; xp: number; level: number } | null)[] = [];
+  const paid: ({ gold: number; xp: number; level: number; rating?: number } | null)[] = [];
+  if (await db.prepare("SELECT 1 FROM matches WHERE id = ?").bind(m.id).first()) return [null, null];
+  // Ranked: Glicko-2 update for both accounts plus per-class win/loss (PRD §3.6, §6.9).
+  const ratingUpdates: (number | null)[] = [null, null];
+  const [a, b] = p;
+  if (m.mode === "ranked" && a && b && a.accountId !== b.accountId) {
+    const rows = await Promise.all(
+      [a, b].map((pl) =>
+        db
+          .prepare(
+            "SELECT r.rating, r.rd, r.volatility, r.class_stats, c.class FROM ratings r JOIN characters c ON c.account_id = r.account_id WHERE r.account_id = ? AND c.id = ?",
+          )
+          .bind(pl.accountId, pl.characterId)
+          .first<{ rating: number; rd: number; volatility: number; class_stats: string; class: string }>(),
+      ),
+    );
+    const [ra, rb] = rows;
+    if (ra && rb) {
+      const ga = { rating: ra.rating, rd: ra.rd, vol: ra.volatility };
+      const gb = { rating: rb.rating, rd: rb.rd, vol: rb.volatility };
+      const sa = a.result.won ? 1 : b.result.won ? 0 : 0.5;
+      const na = glickoUpdate(ga, gb, sa);
+      const nb = glickoUpdate(gb, ga, 1 - sa);
+      for (const [pl, row, n, won] of [
+        [a, ra, na, a.result.won],
+        [b, rb, nb, b.result.won],
+      ] as const) {
+        const cs = JSON.parse(row.class_stats || "{}") as Record<string, { w: number; l: number }>;
+        const rec = cs[row.class] ?? { w: 0, l: 0 };
+        if (won) rec.w++;
+        else rec.l++;
+        cs[row.class] = rec;
+        stmts.push(
+          db
+            .prepare("UPDATE ratings SET rating = ?, rd = ?, volatility = ?, class_stats = ? WHERE account_id = ?")
+            .bind(n.rating, n.rd, n.vol, JSON.stringify(cs), pl.accountId),
+        );
+      }
+      ratingUpdates[0] = Math.round(na.rating);
+      ratingUpdates[1] = Math.round(nb.rating);
+    }
+  }
   for (const pl of p) {
     if (!pl || pl.forfeited) {
       paid.push(null);
@@ -571,7 +696,7 @@ export async function recordMatch(db: D1Database, m: MatchRecord, now = Date.now
     paid.push({ ...reward, level: next.level });
   }
   await db.batch(stmts);
-  return paid;
+  return paid.map((x, i) => (x && ratingUpdates[i] !== null ? { ...x, rating: ratingUpdates[i] as number } : x));
 }
 
 // ---------------------------------------------------------------- horde (written only by the HordeRun DO)
@@ -672,4 +797,17 @@ export async function craftMythic(
   };
 }
 
+export async function ratingOf(db: D1Database, accountId: string) {
+  const r = await db
+    .prepare("SELECT rating, rd, volatility, class_stats FROM ratings WHERE account_id = ?")
+    .bind(accountId)
+    .first<{ rating: number; rd: number; volatility: number; class_stats: string }>();
+  return {
+    rating: Math.round(r?.rating ?? 1500),
+    rd: Math.round(r?.rd ?? 350),
+    classStats: JSON.parse(r?.class_stats ?? "{}") as Record<string, { w: number; l: number }>,
+  };
+}
+
+export { type Glicko, glickoUpdate } from "./glicko.js";
 export type { ShopEntry };
