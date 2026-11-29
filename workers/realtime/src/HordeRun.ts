@@ -12,6 +12,7 @@ import { decodeClient, encode, PROTOCOL_VERSION, packState, type ServerMessage }
 import { type FighterLoadout, hashSeed, hordeRewards } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
+import { logError, logInfo } from "./log.js";
 import { ServerHorde } from "./server-horde.js";
 
 interface ConnState {
@@ -174,7 +175,7 @@ export class HordeRun extends Server<Env> {
           drops: r.drops,
         });
       } catch (e) {
-        console.error("recordHordeRun failed", e);
+        logError("record_horde_run_failed", e, { room: this.name });
       }
     }
     const msg: ServerMessage = paid
@@ -189,6 +190,6 @@ export class HordeRun extends Server<Env> {
         }
       : { t: "rewards", guest: true, gold: 0, xp: 0, level: 0, wave: r.wave, drops: r.drops as Record<string, number> };
     for (const c of this.getConnections()) this.send(c, msg);
-    console.log(JSON.stringify({ event: "horde_end", room: this.name, wave: r.wave, paid }));
+    logInfo("horde_end", { room: this.name, wave: r.wave, paid });
   }
 }

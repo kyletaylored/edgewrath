@@ -40,6 +40,7 @@ import {
   validateNewCharacter,
   walletOf,
 } from "@edgewrath/db";
+import { logError } from "./log.js";
 
 export interface Env {
   DB: D1Database;
@@ -317,7 +318,7 @@ export default {
       return await route(req, env);
     } catch (e) {
       if (e instanceof GameError) return json({ error: e.message }, e.status);
-      console.error(e);
+      logError("api_unhandled", e, { method: req.method, path: new URL(req.url).pathname });
       return json({ error: "Internal error." }, 500);
     }
   },

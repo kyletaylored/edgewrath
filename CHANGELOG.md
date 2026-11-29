@@ -11,6 +11,13 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+### Added
+
+- Datadog traces and logs for both Workers (`edgewrath-api`, `edgewrath-realtime`, including the match room,
+  matchmaker and horde Durable Objects), exported by Workers Observability to the account's Datadog OTLP
+  destinations. Request URLs are recorded without their query string, so guest ids and OAuth codes stay out.
+  Worker logs are now structured (`event`, ids, and `error.kind`/`message`/`stack` on failures).
+
 ## [0.8.2] - 2026-11-28
 
 ### Added

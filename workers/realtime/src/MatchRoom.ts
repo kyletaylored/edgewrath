@@ -13,6 +13,7 @@ import { decodeClient, encode, PROTOCOL_VERSION, packState, type ServerMessage }
 import { type FighterLoadout, hashSeed } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
+import { logError, logInfo } from "./log.js";
 import { ServerMatch, type SlotMeta } from "./server-match.js";
 
 interface ConnState {
@@ -224,7 +225,7 @@ export class MatchRoom extends Server<Env> {
           stats: { ticks: state?.tick ?? 0, wins: state?.match.wins ?? [], tick: stats(m) },
         });
       } catch (e) {
-        console.error("recordMatch failed", e);
+        logError("record_match_failed", e, { room: this.name, mode: this.mode });
       }
     }
     for (const c of this.getConnections<ConnState>()) {
@@ -232,7 +233,7 @@ export class MatchRoom extends Server<Env> {
       const p = slot >= 0 ? paid[slot] : null;
       this.send(c, p ? { t: "rewards", guest: false, ...p } : { t: "rewards", guest: true, gold: 0, xp: 0, level: 0 });
     }
-    console.log(JSON.stringify({ event: "match_end", room: this.name, winner, reason, paid, tickStats: stats(m) }));
+    logInfo("match_end", { room: this.name, mode: this.mode, winner, reason, paid, tickStats: stats(m) });
   }
 
   /** GET /parties/match-room/<room> → timing stats for the go/no-go report. */
