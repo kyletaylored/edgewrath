@@ -17,6 +17,11 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   matchmaker and horde Durable Objects), exported by Workers Observability to the account's Datadog OTLP
   destinations. Request URLs are recorded without their query string, so guest ids and OAuth codes stay out.
   Worker logs are now structured (`event`, ids, and `error.kind`/`message`/`stack` on failures).
+- RUM sends a W3C `traceparent` on same-origin `/api/` calls, so client resources can link to the Workers' APM
+  traces. API spans carry a low-cardinality `http.route`.
+- WebSocket observability: match room, horde run and matchmaker spans are tagged `edgewrath.party` and
+  `edgewrath.room` (matching the socket path RUM records), and socket opens and closes log `ws_connect` and
+  `ws_close` with the close code and connection duration.
 
 ## [0.8.2] - 2026-11-28
 

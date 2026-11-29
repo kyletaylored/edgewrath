@@ -40,7 +40,7 @@ import {
   validateNewCharacter,
   walletOf,
 } from "@edgewrath/db";
-import { logError } from "./log.js";
+import { logError, tagSpan } from "./telemetry.js";
 
 export interface Env {
   DB: D1Database;
@@ -128,6 +128,8 @@ async function route(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, "");
   const method = req.method;
+  // Low-cardinality route for APM resource names: id-like segments (digits, or long tokens) become `:id`.
+  tagSpan({ "http.route": path.replace(/\/(?=[^/]*\d|[^/]{21,})[^/]+/g, "/:id") });
 
   // CSRF: state-changing requests must come from our own origin.
   if (method !== "GET" && method !== "HEAD") {

@@ -12,8 +12,8 @@ import { decodeClient, encode, PROTOCOL_VERSION, packState, type ServerMessage }
 import { type FighterLoadout, hashSeed, hordeRewards } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
-import { logError, logInfo } from "./log.js";
 import { ServerHorde } from "./server-horde.js";
+import { logError, logInfo, tagSpan } from "./telemetry.js";
 
 interface ConnState {
   key: string;
@@ -34,12 +34,19 @@ export class HordeRun extends Server<Env> {
   private nextAt = 0;
   private endedAt = 0;
   private auth = new Map<string, Promise<AccountRow | null>>();
+  /** Socket open times, for `ws_close` durations. */
+  private openedAt = new Map<string, number>();
 
   private send(conn: Connection, msg: ServerMessage): void {
     conn.send(encode(msg));
   }
 
   override onConnect(conn: Connection<ConnState>, ctx: ConnectionContext): void {
+    // Socket handshakes carry no traceparent, so RUM's WebSocket resources (path /parties/horde-run/<room>) are
+    // joined to these spans by room name.
+    tagSpan({ "edgewrath.party": "horde-run", "edgewrath.room": this.name });
+    this.openedAt.set(conn.id, Date.now());
+    logInfo("ws_connect", { party: "horde-run", room: this.name });
     const url = new URL(ctx.request.url);
     const guest = `guest:${(url.searchParams.get("guest") ?? conn.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64)}`;
     conn.setState({ key: guest });
@@ -102,8 +109,19 @@ export class HordeRun extends Server<Env> {
     this.startLoop();
   }
 
-  override onClose(conn: Connection<ConnState>): void {
+  override onClose(conn: Connection<ConnState>, code: number, reason: string, wasClean: boolean): void {
     this.auth.delete(conn.id);
+    const opened = this.openedAt.get(conn.id);
+    this.openedAt.delete(conn.id);
+    tagSpan({ "edgewrath.party": "horde-run", "edgewrath.room": this.name });
+    logInfo("ws_close", {
+      party: "horde-run",
+      room: this.name,
+      code,
+      reason,
+      wasClean,
+      durationMs: opened === undefined ? null : Date.now() - opened,
+    });
     if (!this.run || conn.state?.key !== this.run.key) return;
     for (const other of this.getConnections<ConnState>())
       if (other.state?.key === this.run.key && other.id !== conn.id) return;
