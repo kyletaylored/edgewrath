@@ -41,6 +41,28 @@
   ],
   "services": [{ "binding": "API", "service": "edgewrath-api" }],
   "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets-dev" }],
+  // Workers Builds runs `wrangler preview` (top-level Worker, no --env) for non-production branches. Previews use
+  // the dev database, dev asset bucket and dev API, never production resources.
+  "previews": {
+    "vars": { "ENVIRONMENT": "dev" },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "edgewrath-db-dev",
+        "database_id": "5a0f6f36-d7c2-47e2-a854-d1da40cbb827",
+        "migrations_dir": "../../packages/db/migrations"
+      }
+    ],
+    "services": [{ "binding": "API", "service": "edgewrath-api-dev" }],
+    "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets-dev" }],
+    "durable_objects": {
+      "bindings": [
+        { "name": "MatchRoom", "class_name": "MatchRoom" },
+        { "name": "Matchmaker", "class_name": "Matchmaker" },
+        { "name": "HordeRun", "class_name": "HordeRun" }
+      ]
+    }
+  },
   "env": {
     "dev": {
       "name": "edgewrath-realtime-dev",

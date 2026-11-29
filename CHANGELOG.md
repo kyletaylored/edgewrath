@@ -22,6 +22,7 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 - WebSocket observability: match room, horde run and matchmaker spans are tagged `edgewrath.party` and
   `edgewrath.room` (matching the socket path RUM records), and socket opens and closes log `ws_connect` and
   `ws_close` with the close code and connection duration.
+- Workers Builds previews (`wrangler preview`) for both Workers, bound to the dev database, asset bucket and API.
 
 ## [0.8.2] - 2026-11-28
 

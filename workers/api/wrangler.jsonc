@@ -22,6 +22,19 @@
       "migrations_dir": "../../packages/db/migrations"
     }
   ],
+  // Workers Builds runs `wrangler preview` (top-level Worker, no --env) for non-production branches. Previews use
+  // the dev database and dev behaviour, never production resources.
+  "previews": {
+    "vars": { "ENVIRONMENT": "dev" },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "edgewrath-db-dev",
+        "database_id": "5a0f6f36-d7c2-47e2-a854-d1da40cbb827",
+        "migrations_dir": "../../packages/db/migrations"
+      }
+    ]
+  },
   "env": {
     "dev": {
       "name": "edgewrath-api-dev",
