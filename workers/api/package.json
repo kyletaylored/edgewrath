@@ -10,7 +10,9 @@
     "deploy:dev": "wrangler deploy --env dev",
     "deploy:production": "wrangler deploy --env production",
     "migrate:dev": "wrangler d1 migrations apply edgewrath-db-dev --env dev --remote",
-    "migrate:local": "wrangler d1 migrations apply edgewrath-db-dev --local --env dev --persist-to ../../.wrangler/state"
+    "migrate:local": "wrangler d1 migrations apply edgewrath-db-dev --local --env dev --persist-to ../../.wrangler/state",
+    "cf:deploy": "node ../../scripts/cf-ci.mjs edgewrath-api deploy --final -- wrangler deploy --env production",
+    "cf:preview": "node ../../scripts/cf-ci.mjs edgewrath-api preview --final -- wrangler preview"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
