@@ -283,7 +283,8 @@ async function route(req: Request, env: Env): Promise<Response> {
       status: 302,
       headers: {
         Location: auth.toString(),
-        "Set-Cookie": `ew_google_state=${state}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=600${url.protocol === "https:" ? "; Secure" : ""}`,
+        // Always Secure: browsers also accept Secure cookies on http://localhost, so local dev still works.
+        "Set-Cookie": `ew_google_state=${state}; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
       },
     });
   }

@@ -20,12 +20,14 @@ export function openModal(opts: { title: string; icon?: IconName; wide?: boolean
   const backdrop = document.createElement("div");
   backdrop.className = "modal-backdrop";
   backdrop.innerHTML = `<section class="modal${opts.wide ? " wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <header>${opts.icon ? icon(opts.icon) : ""}<h2 id="modal-title">${opts.title}</h2><button type="button" class="modal-x" aria-label="Close">${icon("close")}</button></header>
+    <header>${opts.icon ? icon(opts.icon) : ""}<h2 id="modal-title"></h2><button type="button" class="modal-x" aria-label="Close">${icon("close")}</button></header>
     <div class="modal-body"></div>
     <footer class="modal-foot"></footer>
   </section>`;
   document.body.appendChild(backdrop);
   const el = backdrop.querySelector<HTMLElement>(".modal") as HTMLElement;
+  // Text, never markup.
+  (el.querySelector("#modal-title") as HTMLElement).textContent = opts.title;
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.stopPropagation();
