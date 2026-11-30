@@ -46,6 +46,34 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 - Commit straight to `main` during main development (no feature branches yet).
 - Ask before deploying to production or pushing to GitHub.
 
+## Workers Builds (Cloudflare CI)
+
+Both Workers are connected to this repo in Workers Builds. These settings live only in the Cloudflare dashboard
+(Wrangler can't hold them), so change them there and keep this table in step:
+
+| Worker               | Root directory      | Build command                         | Deploy command                         |
+| -------------------- | ------------------- | ------------------------------------- | -------------------------------------- |
+| `edgewrath-api`      | `/workers/api`      | none                                  | `npx wrangler deploy --env production` |
+| `edgewrath-realtime` | `/workers/realtime` | `pnpm --filter @edgewrath/client build` | `npx wrangler deploy --env production` |
+
+- Watch paths, api: `workers/api/*`, `packages/content/*`, `packages/db/*`, `packages/sim/*`, `package.json`,
+  `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`. Realtime: `workers/realtime/*`, `apps/client/*`,
+  `packages/*` and the same four root files. A Worker that gains a workspace dependency needs its path added.
+- Pull requests run `wrangler preview` on the top-level Worker, which uses the `previews` block in each
+  `wrangler.jsonc` (dev database, bucket and API). Never point `previews` at production resources.
+- A push to `main` deploys to production.
+
+## Observability
+
+- Workers Observability exports logs and traces to the account's `datadog-logs` / `datadog-traces` OTLP
+  destinations (the `observability` block). Keep `redact_query_string: true`: socket URLs carry guest ids and the
+  Discord callback carries the OAuth code.
+- Log with `logInfo` / `logError` and tag spans with `tagSpan` from each Worker's `src/telemetry.ts`. Ids only, no
+  tokens, cookies or profiles.
+- RUM (`apps/client/src/main.ts`) sends `traceparent` on same-origin `/api/` calls. It joins the Worker trace only
+  because each zone's Cloudflare Traces setting accepts incoming trace context. Sockets can't carry headers, so
+  socket spans are matched by `edgewrath.room`.
+
 ## Bug reports
 
 - The in-game bug button (`ui/BugReport.ts`) opens `.github/ISSUE_TEMPLATE/bug_report.yml` prefilled by field id.
