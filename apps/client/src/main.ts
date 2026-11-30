@@ -37,8 +37,15 @@ if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOK
     trackResources: true,
     trackLongTasks: true,
     defaultPrivacyLevel: "mask-user-input",
-    // PartySocket connections (matchmaker, match rooms, horde runs) as `websocket` vitals/resources.
+    // PartySocket connections (matchmaker, match rooms, horde runs) as `websocket` vitals/resources. Browsers can't
+    // add headers to a socket handshake, so those join the Worker spans by room name (`@edgewrath.room`).
     betaTrackWebSockets: true,
+    // Same-origin API calls carry a W3C traceparent so RUM resources link to the Workers' APM traces (Cloudflare
+    // Traces joins incoming context when the zone is set to accept it). Same origin, so no CORS preflight.
+    allowedTracingUrls: [
+      { match: (url: string) => url.startsWith(`${location.origin}/api/`), propagatorTypes: ["tracecontext"] },
+    ],
+    traceSampleRate: 100,
     beforeSend(event) {
       // Socket URLs carry the guest id (`_pk`, `guest`) in the query: keep the party/room path, drop the rest.
       const ws = event.type === "vital" ? (event.vital as { websocket?: { url?: string } }).websocket : undefined;

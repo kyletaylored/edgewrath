@@ -12,6 +12,7 @@ import { type Connection, type ConnectionContext, getServerByName, Server, type 
 import type { Env } from "./env.js";
 import { findPairs, type QueueEntry, type QueueMode, windowFor } from "./matchmaking.js";
 import { nearestLocationHint } from "./region.js";
+import { tagSpan } from "./telemetry.js";
 
 interface QueueState {
   queued: boolean;
@@ -35,6 +36,7 @@ export class Matchmaker extends Server<Env> {
   private auth = new Map<string, Promise<AccountRow | null>>();
 
   override onConnect(conn: Connection<QueueState>, ctx: ConnectionContext): void {
+    tagSpan({ "edgewrath.party": "matchmaker", "edgewrath.room": this.name });
     const cf = (ctx.request as Request & { cf?: { latitude?: string; longitude?: string } }).cf;
     conn.setState({
       queued: false,

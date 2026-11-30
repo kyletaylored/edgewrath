@@ -14,6 +14,7 @@ import { type FighterLoadout, hashSeed } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
 import { ServerMatch, type SlotMeta } from "./server-match.js";
+import { logError, logInfo, tagSpan } from "./telemetry.js";
 
 interface ConnState {
   /** Identity key: the account id when signed in, otherwise the guest id. */
@@ -39,6 +40,8 @@ export class MatchRoom extends Server<Env> {
   private nextAt = 0;
   private endedAt = 0;
   private auth = new Map<string, Promise<AccountRow | null>>();
+  /** Socket open times, for `ws_close` durations. */
+  private openedAt = new Map<string, number>();
 
   /** "ranked" rooms are created by the Matchmaker; room codes are always casual. */
   private mode: "casual" | "ranked" = "casual";
@@ -56,6 +59,11 @@ export class MatchRoom extends Server<Env> {
   }
 
   override onConnect(conn: Connection<ConnState>, ctx: ConnectionContext): void {
+    // Socket handshakes carry no traceparent, so RUM's WebSocket resources (path /parties/match-room/<room>) are
+    // joined to these spans by room name.
+    tagSpan({ "edgewrath.party": "match-room", "edgewrath.room": this.name, "edgewrath.mode": this.mode });
+    this.openedAt.set(conn.id, Date.now());
+    logInfo("ws_connect", { party: "match-room", room: this.name });
     const url = new URL(ctx.request.url);
     const guest = `guest:${(url.searchParams.get("guest") ?? conn.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || conn.id}`;
     conn.setState({ key: guest, accountId: null, slot: -1 });
@@ -126,8 +134,19 @@ export class MatchRoom extends Server<Env> {
     }
   }
 
-  override onClose(conn: Connection<ConnState>): void {
+  override onClose(conn: Connection<ConnState>, code: number, reason: string, wasClean: boolean): void {
     this.auth.delete(conn.id);
+    const opened = this.openedAt.get(conn.id);
+    this.openedAt.delete(conn.id);
+    tagSpan({ "edgewrath.party": "match-room", "edgewrath.room": this.name });
+    logInfo("ws_close", {
+      party: "match-room",
+      room: this.name,
+      code,
+      reason,
+      wasClean,
+      durationMs: opened === undefined ? null : Date.now() - opened,
+    });
     const st = conn.state;
     if (!st || st.slot < 0) return;
     // Ignore closes of sockets that were replaced by a reconnect.
@@ -224,7 +243,7 @@ export class MatchRoom extends Server<Env> {
           stats: { ticks: state?.tick ?? 0, wins: state?.match.wins ?? [], tick: stats(m) },
         });
       } catch (e) {
-        console.error("recordMatch failed", e);
+        logError("record_match_failed", e, { room: this.name, mode: this.mode });
       }
     }
     for (const c of this.getConnections<ConnState>()) {
@@ -232,7 +251,7 @@ export class MatchRoom extends Server<Env> {
       const p = slot >= 0 ? paid[slot] : null;
       this.send(c, p ? { t: "rewards", guest: false, ...p } : { t: "rewards", guest: true, gold: 0, xp: 0, level: 0 });
     }
-    console.log(JSON.stringify({ event: "match_end", room: this.name, winner, reason, paid, tickStats: stats(m) }));
+    logInfo("match_end", { room: this.name, mode: this.mode, winner, reason, paid, tickStats: stats(m) });
   }
 
   /** GET /parties/match-room/<room> → timing stats for the go/no-go report. */

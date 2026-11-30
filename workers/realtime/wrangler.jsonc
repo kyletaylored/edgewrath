@@ -3,7 +3,15 @@
   "name": "edgewrath-realtime",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-15",
-  "observability": { "enabled": true },
+  // Workers Observability: logs and traces stay in the Cloudflare dashboard and are exported over OTLP to the
+  // account's Datadog destinations (Workers & Pages > Observability > Destinations). Envs inherit this block.
+  // Query strings are redacted: socket URLs carry guest ids and the Discord callback carries the OAuth code.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": true, "destinations": ["datadog-logs"] },
+    "traces": { "enabled": true, "head_sampling_rate": 1, "destinations": ["datadog-traces"] }
+  },
   // The client build is served from the same Worker (Workers Static Assets).
   "assets": {
     "directory": "../../apps/client/dist",
@@ -33,6 +41,28 @@
   ],
   "services": [{ "binding": "API", "service": "edgewrath-api" }],
   "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets-dev" }],
+  // Workers Builds runs `wrangler preview` (top-level Worker, no --env) for non-production branches. Previews use
+  // the dev database, dev asset bucket and dev API, never production resources.
+  "previews": {
+    "vars": { "ENVIRONMENT": "dev" },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "edgewrath-db-dev",
+        "database_id": "5a0f6f36-d7c2-47e2-a854-d1da40cbb827",
+        "migrations_dir": "../../packages/db/migrations"
+      }
+    ],
+    "services": [{ "binding": "API", "service": "edgewrath-api-dev" }],
+    "r2_buckets": [{ "binding": "CDN", "bucket_name": "edgewrath-assets-dev" }],
+    "durable_objects": {
+      "bindings": [
+        { "name": "MatchRoom", "class_name": "MatchRoom" },
+        { "name": "Matchmaker", "class_name": "Matchmaker" },
+        { "name": "HordeRun", "class_name": "HordeRun" }
+      ]
+    }
+  },
   "env": {
     "dev": {
       "name": "edgewrath-realtime-dev",

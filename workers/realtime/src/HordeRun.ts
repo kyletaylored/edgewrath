@@ -13,6 +13,7 @@ import { type FighterLoadout, hashSeed, hordeRewards } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
 import { ServerHorde } from "./server-horde.js";
+import { logError, logInfo, tagSpan } from "./telemetry.js";
 
 interface ConnState {
   key: string;
@@ -33,12 +34,19 @@ export class HordeRun extends Server<Env> {
   private nextAt = 0;
   private endedAt = 0;
   private auth = new Map<string, Promise<AccountRow | null>>();
+  /** Socket open times, for `ws_close` durations. */
+  private openedAt = new Map<string, number>();
 
   private send(conn: Connection, msg: ServerMessage): void {
     conn.send(encode(msg));
   }
 
   override onConnect(conn: Connection<ConnState>, ctx: ConnectionContext): void {
+    // Socket handshakes carry no traceparent, so RUM's WebSocket resources (path /parties/horde-run/<room>) are
+    // joined to these spans by room name.
+    tagSpan({ "edgewrath.party": "horde-run", "edgewrath.room": this.name });
+    this.openedAt.set(conn.id, Date.now());
+    logInfo("ws_connect", { party: "horde-run", room: this.name });
     const url = new URL(ctx.request.url);
     const guest = `guest:${(url.searchParams.get("guest") ?? conn.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64)}`;
     conn.setState({ key: guest });
@@ -101,8 +109,19 @@ export class HordeRun extends Server<Env> {
     this.startLoop();
   }
 
-  override onClose(conn: Connection<ConnState>): void {
+  override onClose(conn: Connection<ConnState>, code: number, reason: string, wasClean: boolean): void {
     this.auth.delete(conn.id);
+    const opened = this.openedAt.get(conn.id);
+    this.openedAt.delete(conn.id);
+    tagSpan({ "edgewrath.party": "horde-run", "edgewrath.room": this.name });
+    logInfo("ws_close", {
+      party: "horde-run",
+      room: this.name,
+      code,
+      reason,
+      wasClean,
+      durationMs: opened === undefined ? null : Date.now() - opened,
+    });
     if (!this.run || conn.state?.key !== this.run.key) return;
     for (const other of this.getConnections<ConnState>())
       if (other.state?.key === this.run.key && other.id !== conn.id) return;
@@ -174,7 +193,7 @@ export class HordeRun extends Server<Env> {
           drops: r.drops,
         });
       } catch (e) {
-        console.error("recordHordeRun failed", e);
+        logError("record_horde_run_failed", e, { room: this.name });
       }
     }
     const msg: ServerMessage = paid
@@ -189,6 +208,6 @@ export class HordeRun extends Server<Env> {
         }
       : { t: "rewards", guest: true, gold: 0, xp: 0, level: 0, wave: r.wave, drops: r.drops as Record<string, number> };
     for (const c of this.getConnections()) this.send(c, msg);
-    console.log(JSON.stringify({ event: "horde_end", room: this.name, wave: r.wave, paid }));
+    logInfo("horde_end", { room: this.name, wave: r.wave, paid });
   }
 }
