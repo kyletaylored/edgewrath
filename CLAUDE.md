@@ -51,10 +51,16 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 Both Workers are connected to this repo in Workers Builds. These settings live only in the Cloudflare dashboard
 (Wrangler can't hold them), so change them there and keep this table in step:
 
-| Worker               | Root directory      | Build command                         | Deploy command                         |
-| -------------------- | ------------------- | ------------------------------------- | -------------------------------------- |
-| `edgewrath-api`      | `/workers/api`      | none                                  | `npx wrangler deploy --env production` |
-| `edgewrath-realtime` | `/workers/realtime` | `pnpm --filter @edgewrath/client build` | `npx wrangler deploy --env production` |
+| Worker               | Root directory      | Build command   | Deploy command   | Non-production deploy command |
+| -------------------- | ------------------- | --------------- | ---------------- | ----------------------------- |
+| `edgewrath-api`      | `/workers/api`      | none            | `pnpm cf:deploy` | `pnpm cf:preview`             |
+| `edgewrath-realtime` | `/workers/realtime` | `pnpm cf:build` | `pnpm cf:deploy` | `pnpm cf:preview`             |
+
+The `cf:*` scripts in each Worker's `package.json` hold the real commands (client build, `wrangler deploy --env
+production`, `wrangler preview`) and run them through `scripts/cf-ci.mjs`, which reports each build to Datadog CI
+Visibility as a pipeline, and each production deploy as a DORA deployment. That needs a `DD_API_KEY` build variable
+(secret) on both Workers; without it the commands still run and nothing is reported. The README badges read the
+`Workers Builds: <worker>` check runs on `main`.
 
 - Watch paths, api: `workers/api/*`, `packages/content/*`, `packages/db/*`, `packages/sim/*`, `package.json`,
   `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`. Realtime: `workers/realtime/*`, `apps/client/*`,

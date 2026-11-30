@@ -23,6 +23,9 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   `edgewrath.room` (matching the socket path RUM records), and socket opens and closes log `ws_connect` and
   `ws_close` with the close code and connection duration.
 - Workers Builds previews (`wrangler preview`) for both Workers, bound to the dev database, asset bucket and API.
+- Datadog CI Visibility for Workers Builds: each Cloudflare build reports as a pipeline (`<worker> deploy` or
+  `<worker> preview`) with a step per command, and production deploys report DORA deployments. README badges
+  show each Worker's latest build on `main`.
 
 ## [0.8.2] - 2026-11-28
 

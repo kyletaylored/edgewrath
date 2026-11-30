@@ -1,5 +1,8 @@
 # EdgeWrath
 
+[![edgewrath-api](https://img.shields.io/github/check-runs/kyletaylored/edgewrath/main?nameFilter=Workers%20Builds%3A%20edgewrath-api&label=edgewrath-api&logo=cloudflare)](https://github.com/kyletaylored/edgewrath/commits/main)
+[![edgewrath-realtime](https://img.shields.io/github/check-runs/kyletaylored/edgewrath/main?nameFilter=Workers%20Builds%3A%20edgewrath-realtime&label=edgewrath-realtime&logo=cloudflare)](https://github.com/kyletaylored/edgewrath/commits/main)
+
 A browser-based, third-person 1v1 fighting game with dice crits, written in Babylon.js + TypeScript. The
 authoritative realtime server runs on Cloudflare Durable Objects. See [`prd.md`](prd.md) for the product spec and
 [`docs/decisions.md`](docs/decisions.md) for the choices made while building it.
