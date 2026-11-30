@@ -12,7 +12,13 @@
     "logs": { "enabled": true, "invocation_logs": true, "destinations": ["datadog-logs"] },
     "traces": { "enabled": true, "head_sampling_rate": 1, "destinations": ["datadog-traces"] }
   },
-  // Secrets (wrangler secret put --env <env>): DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET
+  // Secrets (wrangler secret put --env <env>), all optional; each feature reports itself off in /api/config without:
+  //   DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET   Discord sign-in
+  //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET     Google sign-in (redirect URI: https://<host>/api/auth/google/callback)
+  //   GITHUB_REPORTS_TOKEN                       In-game reports: fine-grained token on the repo with Issues and
+  //                                              Contents read/write (attachments go on the report-attachments branch)
+  // First admin (the in-game admin page manages roles after that), from workers/api:
+  //   npx wrangler d1 execute edgewrath-db --remote --env production --command "UPDATE accounts SET role = 'admin' WHERE username = '<you>'"
   "vars": { "ENVIRONMENT": "local" },
   "d1_databases": [
     {

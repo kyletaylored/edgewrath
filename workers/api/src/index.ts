@@ -9,10 +9,13 @@
 import { MYTHIC, RANKED_SKILL_BUDGET, respecGold, SELL_BACK, skillPoints, xpToNext } from "@edgewrath/content";
 import {
   type AccountRow,
+  accountById,
   accountFromRequest,
+  addPassword,
   BLACKSMITH,
   buy,
   type CharacterRow,
+  changePassword,
   craftMythic,
   createCharacter,
   createGuestAccount,
@@ -21,12 +24,17 @@ import {
   GUEST_SESSION_TTL_MS,
   getCharacter,
   hashToken,
+  listAccounts,
   listStash,
   loadoutGearScore,
+  loginPassword,
   parseLoadout,
   parseSkills,
+  randomToken,
   ratingOf,
   readCookie,
+  registerPassword,
+  resetPassword,
   resolveLoadout,
   respec,
   SESSION_COOKIE,
@@ -34,12 +42,15 @@ import {
   type StashRow,
   saveSkills,
   sell,
+  setRole,
   shopToday,
+  signInWithGoogle,
   upsertAccount,
   validateLoadout,
   validateNewCharacter,
   walletOf,
 } from "@edgewrath/db";
+import { fileReport } from "./reports.js";
 import { logError, tagSpan } from "./telemetry.js";
 
 export interface Env {
@@ -47,6 +58,11 @@ export interface Env {
   ENVIRONMENT: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Fine-grained GitHub token for in-game reports (Issues + Contents read/write on the repo). */
+  GITHUB_REPORTS_TOKEN?: string;
+  REPORTS_REPO?: string;
 }
 
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
@@ -108,7 +124,17 @@ async function me(env: Env, account: AccountRow) {
     ratingOf(env.DB, account.id),
   ]);
   return {
-    account: { id: account.id, name: account.display_name, avatar: account.avatar, kind: account.kind ?? "discord" },
+    account: {
+      id: account.id,
+      name: account.display_name,
+      avatar: account.avatar,
+      kind: account.kind ?? "discord",
+      role: account.role ?? "player",
+      username: account.username ?? null,
+      hasPassword: !!account.password_hash,
+      google: !!account.google_sub,
+      email: account.email ?? null,
+    },
     wallet,
     characters: chars.results.map((c) => characterJson(c, stash)),
     stash: stash.map(stashJson),
@@ -139,7 +165,13 @@ async function route(req: Request, env: Env): Promise<Response> {
 
   if (path === "/api/health") return json({ ok: true, service: "edgewrath-api", env: env.ENVIRONMENT });
   if (path === "/api/config") {
-    return json({ discord: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET), devLogin: devLoginAllowed(env) });
+    return json({
+      discord: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET),
+      google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+      password: true,
+      reports: !!env.GITHUB_REPORTS_TOKEN,
+      devLogin: devLoginAllowed(env),
+    });
   }
 
   // ---------------------------------------------------------- auth
@@ -225,6 +257,99 @@ async function route(req: Request, env: Env): Promise<Response> {
     return new Response(null, { status: 302, headers });
   }
 
+  // Username + password. Signing up as a guest keeps the guest's progress; signing in replaces the session.
+  if ((path === "/api/auth/register" || path === "/api/auth/login") && method === "POST") {
+    const b = await body(req);
+    const current = await accountFromRequest(env.DB, req);
+    const account =
+      path === "/api/auth/register"
+        ? await registerPassword(env.DB, { username: b.username, password: b.password }, current)
+        : await loginPassword(env.DB, { username: b.username, password: b.password });
+    return signedIn(req, env, account, path === "/api/auth/register" ? 201 : 200);
+  }
+
+  if (path === "/api/auth/google" && method === "GET") {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)
+      throw new GameError(503, "Google sign-in is not configured.");
+    const state = randomToken();
+    const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);
+    auth.searchParams.set("redirect_uri", `${url.origin}/api/auth/google/callback`);
+    auth.searchParams.set("response_type", "code");
+    auth.searchParams.set("scope", "openid email profile");
+    auth.searchParams.set("state", state);
+    auth.searchParams.set("prompt", "select_account");
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: auth.toString(),
+        "Set-Cookie": `ew_google_state=${state}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=600${url.protocol === "https:" ? "; Secure" : ""}`,
+      },
+    });
+  }
+
+  if (path === "/api/auth/google/callback" && method === "GET") {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)
+      throw new GameError(503, "Google sign-in is not configured.");
+    const fail = (reason: string) => {
+      const headers = new Headers({ Location: `${url.origin}/?login=failed&reason=${reason}` });
+      headers.append("Set-Cookie", clearCookie("ew_google_state"));
+      return new Response(null, { status: 302, headers });
+    };
+    const code = url.searchParams.get("code");
+    const state = url.searchParams.get("state");
+    if (!code || !state || state !== readCookie(req.headers.get("Cookie"), "ew_google_state")) return fail("state");
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: `${url.origin}/api/auth/google/callback`,
+      }),
+    });
+    if (!tokenRes.ok) return fail("token");
+    // The ID token came straight from Google's token endpoint over TLS, so its claims can be read without
+    // re-checking the signature (OpenID Connect Core 3.1.3.7); audience and issuer are still checked.
+    const { id_token } = (await tokenRes.json()) as { id_token?: string };
+    const claims = decodeJwtPayload(id_token);
+    if (
+      !claims?.sub ||
+      claims.aud !== env.GOOGLE_CLIENT_ID ||
+      !["https://accounts.google.com", "accounts.google.com"].includes(String(claims.iss))
+    )
+      return fail("token");
+    const current = await accountFromRequest(env.DB, req);
+    let account: AccountRow;
+    try {
+      account = await signInWithGoogle(
+        env.DB,
+        {
+          sub: String(claims.sub),
+          email: typeof claims.email === "string" ? claims.email : undefined,
+          emailVerified: claims.email_verified === true,
+          name:
+            typeof claims.given_name === "string"
+              ? claims.given_name
+              : typeof claims.name === "string"
+                ? claims.name
+                : undefined,
+        },
+        current,
+      );
+    } catch (e) {
+      if (e instanceof GameError && e.status === 409) return fail("google-linked");
+      throw e;
+    }
+    const headers = new Headers({ Location: `${url.origin}/?login=ok` });
+    headers.append("Set-Cookie", clearCookie("ew_google_state"));
+    if (account.id !== current?.id)
+      headers.append("Set-Cookie", sessionCookie(await createSession(env.DB, account.id), req));
+    return new Response(null, { status: 302, headers });
+  }
+
   if (path === "/api/auth/logout" && method === "POST") {
     const token = readCookie(req.headers.get("Cookie"), SESSION_COOKIE);
     if (token)
@@ -247,6 +372,39 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (!account) throw new GameError(401, "Not signed in.");
 
   if (path === "/api/me" && method === "GET") return json(await me(env, account));
+
+  // Add a username + password to an account without one, or change the password.
+  if (path === "/api/account/password" && method === "POST") {
+    const b = await body(req);
+    if (account.password_hash) await changePassword(env.DB, account, b.current, b.password);
+    else await addPassword(env.DB, account, { username: b.username, password: b.password });
+    return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
+  }
+
+  if (path === "/api/reports" && method === "POST") {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      throw new GameError(400, "Expected a form upload.");
+    }
+    return json(await fileReport(env, account, form), 201);
+  }
+
+  // ---------------------------------------------------------- admin
+  if (path.startsWith("/api/admin/")) {
+    if (account.role !== "admin") throw new GameError(403, "Admins only.");
+    if (path === "/api/admin/accounts" && method === "GET")
+      return json({ accounts: await listAccounts(env.DB, url.searchParams.get("q") ?? "") });
+    const roleMatch = path.match(/^\/api\/admin\/accounts\/([\w-]+)\/role$/);
+    if (roleMatch && method === "PUT") {
+      await setRole(env.DB, account, roleMatch[1] as string, (await body(req)).role);
+      return json({ ok: true });
+    }
+    const resetMatch = path.match(/^\/api\/admin\/accounts\/([\w-]+)\/reset-password$/);
+    if (resetMatch && method === "POST")
+      return json({ password: await resetPassword(env.DB, resetMatch[1] as string) });
+  }
 
   if (path === "/api/characters" && method === "POST") {
     const c = await createCharacter(env.DB, account.id, validateNewCharacter(await body(req)));
@@ -312,6 +470,29 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
 
   throw new GameError(404, "Not found.");
+}
+
+/** New session for an account (replacing the request's own), returned with the account. */
+async function signedIn(req: Request, env: Env, account: AccountRow, status = 200): Promise<Response> {
+  const old = readCookie(req.headers.get("Cookie"), SESSION_COOKIE);
+  if (old)
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?")
+      .bind(await hashToken(old))
+      .run();
+  const token = await createSession(env.DB, account.id);
+  return json(await me(env, account), status, { "Set-Cookie": sessionCookie(token, req) });
+}
+
+function decodeJwtPayload(jwt: string | undefined): Record<string, unknown> | null {
+  const part = jwt?.split(".")[1];
+  if (!part) return null;
+  try {
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
 }
 
 export default {

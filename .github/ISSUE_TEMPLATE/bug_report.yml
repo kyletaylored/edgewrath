@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. The in-game **Report a bug** button fills in your version and setup for you.
+        Thanks for reporting. The in-game **Report a problem** dialog (main menu or pause menu) sends reports straight from the game, with a screenshot and log.
         A bot reads every new report against the [field guide](https://edgewrath.kyletaylor.dev/docs/) and posts a short summary.
   - type: textarea
     id: what

@@ -23,6 +23,7 @@ import {
 } from "@edgewrath/content";
 import { roomName } from "@edgewrath/protocol";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
+import { BUILD, buildLabel } from "../../build.js";
 import { LocalGame } from "../../game/LocalGame.js";
 import type { Session } from "../../game/Session.js";
 import type { InputManager } from "../../input/InputManager.js";
@@ -36,6 +37,7 @@ import {
   MAX_SLOTS,
   resolveGear,
 } from "../../profile/roster.js";
+import { openAccountPanel, openSignIn, roleBadge } from "../AccountDialogs.js";
 import { showDialog } from "../dialog.js";
 import { icon } from "../icons.js";
 import { FocusNav } from "../nav.js";
@@ -70,6 +72,9 @@ export interface FlowDeps {
   input: InputManager;
   session: Session;
   account: Account;
+  /** The About and Report a problem dialogs (main.ts owns the engine they screenshot). */
+  about(): void;
+  report(): void;
   play(character: CharacterView, setup: MatchSetup): void;
 }
 
@@ -290,21 +295,19 @@ export class Flow {
       const dev = a.config.devLogin
         ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
         : "";
-      return `<div class="acct">${avatar}<div class="who"><b>${esc(a.me.account.name)}</b><small>${guest ? "Guest account · no sign-in" : "Signed in"}</small></div>${score(a.me.wallet.gold, "Gold")}${
+      const who = a.me.account.username ? `@${esc(a.me.account.username)}` : "Signed in";
+      return `<div class="acct">${avatar}<div class="who"><b>${esc(a.me.account.name)} ${roleBadge(a.me.account.role)}</b><small>${guest ? "Guest · saved in this browser only" : who}</small></div>${score(a.me.wallet.gold, "Gold")}${
         guest
-          ? `<button id="ac-forget" class="mini" title="Your guest account lives in this browser's cookie">Forget guest</button>${dev}`
-          : `<button id="ac-out" class="mini">Sign out</button>`
+          ? `<button id="ac-create" class="mini primary" title="Keeps this guest's characters, gold and gear">Create account</button><button id="ac-signin" class="mini">Sign in</button><button id="ac-forget" class="mini" title="Your guest account lives in this browser's cookie">Forget guest</button>${dev}`
+          : `<button id="ac-account" class="mini">Account</button><button id="ac-out" class="mini">Sign out</button>`
       }</div>`;
     }
     if (!a.config.online)
       return `<div class="acct guest"><div><b>Guest</b><small>Offline · local saves only</small></div></div>`;
-    const discord = a.config.discord
-      ? `<button id="ac-discord" class="mini discord">Sign in with Discord</button>`
-      : `<small class="dim">Discord sign-in not configured</small>`;
     const dev = a.config.devLogin
       ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
       : "";
-    return `<div class="acct guest"><div><b>Not playing yet</b><small>Guests keep gold, XP and gear</small></div><button id="ac-guest" class="mini primary">Play as guest</button>${discord}${dev}</div>`;
+    return `<div class="acct guest"><div><b>Not playing yet</b><small>Guests keep gold, XP and gear</small></div><button id="ac-guest" class="mini primary">Play as guest</button><button id="ac-signin" class="mini">Sign in</button>${dev}</div>`;
   }
 
   private bindAccountChip(after: () => void): void {
@@ -330,9 +333,9 @@ export class Flow {
       await a.logout();
       after();
     });
-    this.on("#ac-discord", "click", () => {
-      location.href = "/api/auth/discord";
-    });
+    this.on("#ac-signin", "click", () => openSignIn(a, { done: after }));
+    this.on("#ac-create", "click", () => openSignIn(a, { create: true, done: after }));
+    this.on("#ac-account", "click", () => openAccountPanel(a, { changed: after }));
     const dev = this.root.querySelector<HTMLInputElement>("#ac-dev");
     const go = async () => {
       const name = dev?.value.trim() ?? "";
@@ -434,6 +437,11 @@ export class Flow {
           <button id="mm-controls" class="big"><span>Controls</span><small>Mouse and keyboard, gamepad</small></button>
           <button id="mm-docs" class="big"><span>Field guide</span><small>Classes, items, abilities and blessings</small></button>
         </nav>
+        <footer class="menu-foot">
+          <span class="ver" id="mm-ver" title="Built ${esc(BUILD.time)}">${esc(buildLabel())}</span>
+          <button id="mm-about" type="button">${icon("help")} About</button>
+          <button id="mm-report" type="button">${icon("bug")} Report a problem</button>
+        </footer>
       </div>
       <p class="tip">${esc(tip)}</p>`,
     );
@@ -446,6 +454,8 @@ export class Flow {
       location.href = "/docs/";
     });
     this.on("#mm-controls", "click", () => this.controls());
+    this.on("#mm-about", "click", () => this.deps.about());
+    this.on("#mm-report", "click", () => this.deps.report());
     this.on("#mm-smith", "click", () => void this.blacksmith(() => this.mainMenu()));
     this.nav?.focusFirst(".main-menu button:not([disabled])");
   }

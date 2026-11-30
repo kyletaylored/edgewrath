@@ -34,12 +34,3 @@ export function buildLabel(b = BUILD, host?: string): string {
   const env = environment(host);
   return [versionLabel(b), b.sha, `${date} UTC`, env === "production" ? "" : env].filter(Boolean).join(" · ");
 }
-
-export function mountBuildStamp(): void {
-  const el = document.createElement("div");
-  el.id = "build";
-  el.textContent = buildLabel();
-  el.title = `Built ${BUILD.time}`;
-  document.body.appendChild(el);
-  console.info(`EdgeWrath ${buildLabel()}`);
-}

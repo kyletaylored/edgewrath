@@ -18,13 +18,36 @@ function watchErrors(page: Page): string[] {
 test("first visit becomes a guest account with the full economy", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(`${base}/?menu`);
-  await expect(page.locator(".acct")).toContainText("Guest account · no sign-in");
+  await expect(page.locator(".acct")).toContainText("Guest · saved in this browser only");
   await expect(page.locator("#mm-shop")).toBeEnabled();
   const me = await page.evaluate(() => fetch("/api/session").then((r) => r.json()));
   expect(me.me.account.kind).toBe("guest");
   // Reload: same guest (cookie), no second account.
   await page.reload();
   await expect(page.locator(".acct")).toContainText(me.me.account.name);
+  expect(errors).toEqual([]);
+});
+
+test("a guest creates an account, keeps its gold, signs out and back in", async ({ page }) => {
+  const errors = watchErrors(page);
+  const user = `pw_${Date.now().toString(36)}`;
+  await page.goto(`${base}/?menu`);
+  await expect(page.locator(".acct")).toContainText("Guest");
+  const guestId = (await page.evaluate(() => fetch("/api/session").then((r) => r.json()))).me.account.id;
+  await page.click("#ac-create");
+  await page.fill("#si-user", user);
+  await page.fill("#si-pass", "e2e-password");
+  await page.fill("#si-pass2", "e2e-password");
+  await page.click("#si-go");
+  await expect(page.locator(".acct")).toContainText(`@${user.toLowerCase()}`);
+  expect((await page.evaluate(() => fetch("/api/me").then((r) => r.json()))).account.id).toBe(guestId);
+
+  await page.click("#ac-out");
+  await page.click("#ac-signin");
+  await page.fill("#si-user", user);
+  await page.fill("#si-pass", "e2e-password");
+  await page.press("#si-pass", "Enter");
+  await expect(page.locator(".acct")).toContainText(`@${user.toLowerCase()}`);
   expect(errors).toEqual([]);
 });
 
