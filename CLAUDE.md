@@ -62,6 +62,13 @@ Visibility as a pipeline, and each production deploy as a DORA deployment. That 
 (secret) on both Workers; without it the commands still run and nothing is reported. The README badges read the
 `Workers Builds: <worker>` check runs on `main`.
 
+D1 migrations (`packages/db/migrations`) apply in the `edgewrath-api` build, as a `migrate` step before its deploy:
+to `edgewrath-db` on `main`, and to `edgewrath-db-dev` for pull request previews (so a PR's migration reaches the
+shared dev database before it merges). A failed migration stops the deploy. Only the API runs them, so a change
+that both migrates and needs the new schema in `edgewrath-realtime` can briefly run the realtime Worker against
+the old schema if its build finishes first; keep migrations additive (new columns and tables, nothing dropped or
+renamed in the same release that stops using them).
+
 - Watch paths, api: `workers/api/*`, `packages/content/*`, `packages/db/*`, `packages/sim/*`, `package.json`,
   `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`. Realtime: `workers/realtime/*`, `apps/client/*`,
   `packages/*` and the same four root files. A Worker that gains a workspace dependency needs its path added.

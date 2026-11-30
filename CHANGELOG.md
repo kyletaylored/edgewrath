@@ -23,6 +23,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   3D view and the game's last 500 log lines. The API files it as a GitHub issue labelled `from: player`,
   `from: dev` or `from: admin`, with the attachments embedded from the `report-attachments` branch. Players show
   up anonymously in the issue; devs and admins by name. Without the API it opens the GitHub form instead.
+- Database migrations apply automatically in the API Worker's Cloudflare build, before it deploys (production on
+  `main`, the dev database for pull request previews), and show as a `migrate` step in Datadog CI Visibility.
 - About dialog: version, commit and build date, copy diagnostic information, links to the field guide and source,
   and the credits from `CREDITS.md`.
 - Datadog traces and logs for both Workers (`edgewrath-api`, `edgewrath-realtime`, including the match room,

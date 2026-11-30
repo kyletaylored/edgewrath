@@ -17,6 +17,7 @@
   //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET     Google sign-in (redirect URI: https://<host>/api/auth/google/callback)
   //   GITHUB_REPORTS_TOKEN                       In-game reports: fine-grained token on the repo with Issues and
   //                                              Contents read/write (attachments go on the report-attachments branch)
+  // Migrations apply in the Workers Builds deploy (pnpm cf:deploy / cf:preview), before the Worker itself.
   // First admin (the in-game admin page manages roles after that), from workers/api:
   //   npx wrangler d1 execute edgewrath-db --remote --env production --command "UPDATE accounts SET role = 'admin' WHERE username = '<you>'"
   "vars": { "ENVIRONMENT": "local" },
