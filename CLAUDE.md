@@ -106,7 +106,11 @@ renamed in the same release that stops using them).
 - Roles (`accounts.role`): `player`, `dev`, `admin`. Admins manage them on the in-game admin page
   (`ui/AccountDialogs.ts`, `/api/admin/*`). The first admin is set with the D1 command in
   `workers/api/wrangler.jsonc`. There is always at least one admin.
-- Email verification and password reset by email need an email sender we don't have yet; admins reset passwords.
+- Email goes through Cloudflare Email Sending (the `EMAIL` `send_email` binding and `EMAIL_FROM` var in
+  `workers/api/wrangler.jsonc`; the sender's domain must be onboarded). Players add an address on the Account
+  page and confirm it from a link (`email_tokens`, hashed, 24 h); a confirmed email signs in like a username and
+  enables "Forgot your password?" (1 h single-use link to `/#reset=<token>`, kept out of logs and RUM). Accounts
+  without one still need an admin reset. Logic: `packages/db/src/email.ts`, mail: `workers/api/src/mail.ts`.
 - `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` (Claude, structured output, fixed label
   list) on new issues. It needs the `ANTHROPIC_API_KEY` repository secret and skips without it.
 

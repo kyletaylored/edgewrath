@@ -16,7 +16,7 @@ import { InputManager } from "./input/InputManager.js";
 import type { OnlineChoice } from "./net/connect.js";
 import { Account, type CharacterView, resolveGear } from "./profile/roster.js";
 import { openAbout } from "./ui/AboutDialog.js";
-import { loginFailure } from "./ui/AccountDialogs.js";
+import { loginFailure, openResetPassword } from "./ui/AccountDialogs.js";
 import { type BugContext, openReport } from "./ui/BugReport.js";
 import { showDialog } from "./ui/dialog.js";
 import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
@@ -26,6 +26,15 @@ import { Popups } from "./ui/Popups.js";
 import { mountSoundControl } from "./ui/SoundControl.js";
 
 installLogCapture();
+
+// A password-reset link (`/#reset=<token>`): take the token and clear the address bar before RUM or anything else
+// can record the URL.
+function takeResetToken(): string | null {
+  const token = /^#reset=([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+  if (token) history.replaceState(null, "", location.pathname);
+  return token;
+}
+const resetToken = takeResetToken();
 
 // Off on localhost so dev servers and e2e runs don't send sessions.
 if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOKEN && environment() !== "local") {
@@ -357,7 +366,23 @@ if (auto === "offline") {
   const ready = account.init(params.get("devUser"));
   // Back from a Google or Discord sign-in: say how it went, and drop the query so a reload doesn't repeat it.
   const login = params.get("login");
-  if (login) {
+  const emailResult = params.get("email");
+  if (resetToken) {
+    // Over the splash, not the main menu, which would make a guest account for a signed-out visitor.
+    flow.splash();
+    void ready.then(() =>
+      openResetPassword(account, resetToken, () => flow.mainMenu("Password changed. You're signed in.")),
+    );
+  } else if (emailResult) {
+    history.replaceState(null, "", location.pathname);
+    void ready.then(() =>
+      emailResult === "verified"
+        ? account.me && account.me.account.kind !== "guest"
+          ? flow.accountPage("", ["Email confirmed. You can use it to reset your password.", "ok"])
+          : flow.mainMenu("Email confirmed. Sign in to see it on your account.")
+        : flow.mainMenu("That confirmation link has expired or was already used. Send a new one from your account."),
+    );
+  } else if (login) {
     const reason = params.get("reason");
     history.replaceState(null, "", location.pathname);
     void ready.then(() => flow.mainMenu(login === "ok" ? "Signed in." : loginFailure(reason)));
@@ -367,6 +392,12 @@ if (auto === "offline") {
     void ready;
   }
 }
+
+// The reset link pasted into a tab that already has the game open only changes the hash: handle that too.
+window.addEventListener("hashchange", () => {
+  const token = takeResetToken();
+  if (token) openResetPassword(account, token, () => flow.mainMenu("Password changed. You're signed in."));
+});
 
 type RewardMsg = {
   guest: boolean;

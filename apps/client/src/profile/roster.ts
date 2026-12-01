@@ -20,6 +20,7 @@ const OFFLINE_CONFIG: ServerConfig & { online: boolean } = {
   google: false,
   password: false,
   reports: false,
+  email: false,
   devLogin: false,
   online: false,
 };

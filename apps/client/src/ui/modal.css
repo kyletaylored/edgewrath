@@ -62,7 +62,7 @@
 }
 
 /* The body's gap spaces paragraphs; default margins would double it. */
-.modal p {
+:is(.modal, .flow.account) p {
   margin: 0;
 }
 .modal-body {
@@ -84,17 +84,18 @@
   display: none;
 }
 
-.modal label.field {
+:is(.modal, .flow.account) label.field {
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-weight: 600;
 }
-.modal input[type="text"],
-.modal input[type="password"],
-.modal input[type="search"],
-.modal textarea,
-.modal select {
+:is(.modal, .flow.account) input[type="text"],
+:is(.modal, .flow.account) input[type="password"],
+:is(.modal, .flow.account) input[type="email"],
+:is(.modal, .flow.account) input[type="search"],
+:is(.modal, .flow.account) textarea,
+:is(.modal, .flow.account) select {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
@@ -104,18 +105,18 @@
   color: var(--ink);
   font: 400 14px / 1.4 var(--font-ui);
 }
-.modal textarea {
+:is(.modal, .flow.account) textarea {
   min-height: 130px;
   resize: vertical;
 }
-.modal input:focus,
-.modal textarea:focus,
-.modal select:focus {
+:is(.modal, .flow.account) input:focus,
+:is(.modal, .flow.account) textarea:focus,
+:is(.modal, .flow.account) select:focus {
   outline: none;
   border-color: var(--accent-line);
 }
 
-.modal button.btn {
+:is(.modal, .flow.account) button.btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -127,28 +128,28 @@
   font: 600 13px / 1.2 var(--font-ui);
   cursor: pointer;
 }
-.modal button.btn:hover:not(:disabled),
-.modal button.btn:focus-visible {
+:is(.modal, .flow.account) button.btn:hover:not(:disabled),
+:is(.modal, .flow.account) button.btn:focus-visible {
   background: var(--bg-3);
 }
-.modal button.btn.primary {
+:is(.modal, .flow.account) button.btn.primary {
   border-color: var(--accent);
   background: var(--accent);
 }
-.modal button.btn.primary:hover:not(:disabled) {
+:is(.modal, .flow.account) button.btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-.modal button.btn:disabled {
+:is(.modal, .flow.account) button.btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.modal button.btn .ico {
+:is(.modal, .flow.account) button.btn .ico {
   width: 14px;
   height: 14px;
 }
 
 /* Segmented control: report type, sign in / create account. */
-.modal .segmented {
+:is(.modal, .flow.account) .segmented {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
@@ -156,7 +157,7 @@
   border-radius: 8px;
   overflow: hidden;
 }
-.modal .segmented button {
+:is(.modal, .flow.account) .segmented button {
   padding: 7px 10px;
   border: 0;
   background: transparent;
@@ -164,44 +165,44 @@
   font: 600 13px / 1.2 var(--font-ui);
   cursor: pointer;
 }
-.modal .segmented button + button {
+:is(.modal, .flow.account) .segmented button + button {
   border-left: 1px solid var(--line-2);
 }
-.modal .segmented button[aria-pressed="true"] {
+:is(.modal, .flow.account) .segmented button[aria-pressed="true"] {
   background: var(--bg-3);
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
-.modal .row {
+:is(.modal, .flow.account) .row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.modal .row > .grow {
+:is(.modal, .flow.account) .row > .grow {
   flex: 1;
 }
 
-.modal .section-title {
+:is(.modal, .flow.account) .section-title {
   margin: 4px 0 0;
   padding-top: 12px;
   border-top: 1px solid var(--line);
   font: 600 13px / 1.2 var(--font-ui);
 }
-.modal .check {
+:is(.modal, .flow.account) .check {
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
 }
-.modal .check input {
+:is(.modal, .flow.account) .check input {
   accent-color: var(--accent);
 }
-.modal .help {
+:is(.modal, .flow.account) .help {
   margin: -6px 0 0 24px;
   color: var(--ink-3);
   font-size: 12px;
 }
-.modal .dim {
+:is(.modal, .flow.account) .dim {
   color: var(--ink-3);
 }
 .modal .shot {
@@ -223,10 +224,10 @@
 .modal-note.bad {
   color: var(--bad-ink);
 }
-.modal a {
+:is(.modal, .flow.account) a {
   color: var(--accent-ink);
 }
-.modal .mono {
+:is(.modal, .flow.account) .mono {
   font: 400 12px / 1.4 var(--font-mono);
 }
 .badge {
@@ -329,4 +330,96 @@
 .menu-foot .ico {
   width: 13px;
   height: 13px;
+}
+
+/* Shared by modals and the account page. */
+.linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.badge.ok {
+  border-color: rgba(76, 195, 138, 0.5);
+  color: var(--good);
+}
+:is(.modal, .flow.account) form.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------- account page (a menu screen) ---------- */
+.flow.account {
+  --panel-w: min(560px, 48vw);
+}
+.flow.account .panel {
+  gap: 12px;
+  font: 400 14px / 1.45 var(--font-ui);
+}
+.flow.account .ap-profile {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.flow.account .ap-profile .grow {
+  flex: 1;
+  min-width: 0;
+}
+.flow.account .ap-profile h3 {
+  margin: 0;
+  font: 600 20px / 1.2 var(--font-ui);
+}
+.flow.account .ap-profile form input {
+  flex: 1;
+}
+.flow.account .ap-avatar img,
+.flow.account .ap-avatar .av {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--bg-3);
+  font: 600 22px / 1 var(--font-display);
+}
+.flow.account .ap-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flow.account .method {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-1);
+}
+.flow.account .method.quiet {
+  background: transparent;
+}
+#menu.flow.account .method h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
+  font: 600 14px / 1.3 var(--font-ui);
+}
+.flow.account .actions button .ico {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+@media (max-width: 720px) {
+  .flow.account {
+    --panel-w: 100vw;
+  }
 }

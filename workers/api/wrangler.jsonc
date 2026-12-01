@@ -20,7 +20,11 @@
   // Migrations apply in the Workers Builds deploy (pnpm cf:deploy / cf:preview), before the Worker itself.
   // First admin (the in-game admin page manages roles after that), from workers/api:
   //   npx wrangler d1 execute edgewrath-db --remote --env production --command "UPDATE accounts SET role = 'admin' WHERE username = '<you>'"
-  "vars": { "ENVIRONMENT": "local" },
+  // Email (verify address, password reset) via Cloudflare Email Sending. The sender's domain must be onboarded:
+  //   npx wrangler email sending enable kyletaylor.dev
+  // Locally the binding is simulated (logged, not sent). Bindings aren't inherited, so each env repeats it.
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": { "ENVIRONMENT": "local", "EMAIL_FROM": "EdgeWrath <noreply@kyletaylor.dev>" },
   "d1_databases": [
     {
       "binding": "DB",
@@ -32,7 +36,8 @@
   // Workers Builds runs `wrangler preview` (top-level Worker, no --env) for non-production branches. Previews use
   // the dev database and dev behaviour, never production resources.
   "previews": {
-    "vars": { "ENVIRONMENT": "dev" },
+    "send_email": [{ "name": "EMAIL" }],
+    "vars": { "ENVIRONMENT": "dev", "EMAIL_FROM": "EdgeWrath <noreply@kyletaylor.dev>" },
     "d1_databases": [
       {
         "binding": "DB",
@@ -47,7 +52,8 @@
       "name": "edgewrath-api-dev",
       // Reached only through edgewrath-realtime's service binding (same origin as the game).
       "workers_dev": false,
-      "vars": { "ENVIRONMENT": "dev" },
+      "send_email": [{ "name": "EMAIL" }],
+      "vars": { "ENVIRONMENT": "dev", "EMAIL_FROM": "EdgeWrath <noreply@kyletaylor.dev>" },
       "d1_databases": [
         {
           "binding": "DB",
@@ -60,7 +66,8 @@
     "production": {
       "name": "edgewrath-api",
       "workers_dev": false,
-      "vars": { "ENVIRONMENT": "production" },
+      "send_email": [{ "name": "EMAIL" }],
+      "vars": { "ENVIRONMENT": "production", "EMAIL_FROM": "EdgeWrath <noreply@kyletaylor.dev>" },
       "d1_databases": [
         {
           "binding": "DB",

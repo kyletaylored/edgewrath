@@ -1,11 +1,10 @@
 import { type AccountSummary, api, type Role } from "../profile/api.js";
 import type { Account } from "../profile/roster.js";
-import { icon } from "./icons.js";
 import { esc, note, openModal } from "./modal.js";
 
 /**
- * Sign in / create account, the account panel (link Google, password) and the admin page (roles, password resets).
- * Usernames and passwords need no email, so anyone can have an account; Google is the other way in.
+ * Sign in / create account / forgot password, the reset-password dialog (from an emailed link) and the admin page
+ * (roles, password resets). The account page itself is a menu screen (`Flow.accountPage`).
  */
 
 const ROLE_TEXT: Record<Role, string> = { player: "Player", dev: "Dev", admin: "Admin" };
@@ -20,12 +19,16 @@ export function loginFailure(reason: string | null): string {
   return "Sign-in didn't finish. Try again.";
 }
 
+type Mode = "in" | "create" | "forgot";
+
 export function openSignIn(account: Account, opts: { create?: boolean; done: () => void }): void {
-  let create = opts.create ?? false;
+  let mode: Mode = opts.create ? "create" : "in";
   const cfg = account.config;
   const guest = account.me?.account.kind === "guest";
   const m = openModal({ title: "Your account", icon: "user" });
   const render = () => {
+    if (mode === "forgot") return renderForgot();
+    const create = mode === "create";
     m.body.innerHTML = `
       <div class="segmented" role="group" aria-label="Sign in or create an account">
         <button type="button" data-mode="in" aria-pressed="${!create}">Sign in</button>
@@ -35,29 +38,33 @@ export function openSignIn(account: Account, opts: { create?: boolean; done: () 
         create
           ? guest
             ? "Pick a username and password. Your guest characters, gold and gear move into the new account."
-            : "Pick a username and password. No email needed: you can link Google later from your account."
+            : "Pick a username and password. No email needed: you can add one, or link Google, later."
           : guest && (account.me?.characters.length ?? 0) > 0
             ? "Signing in to another account leaves this guest's characters behind. To keep them, create an account instead."
-            : "Sign in with your username and password."
+            : "Sign in with your username (or confirmed email) and password."
       }</p>
-      <form id="si-form" class="modal-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
-        <label class="field">Username<input id="si-user" type="text" autocomplete="username" maxlength="20" spellcheck="false" /></label>
+      <form id="si-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
+        <label class="field">${create ? "Username" : "Username or email"}<input id="si-user" type="text" autocomplete="username" maxlength="${create ? 20 : 254}" spellcheck="false" /></label>
         <label class="field">Password<input id="si-pass" type="password" autocomplete="${create ? "new-password" : "current-password"}" maxlength="128" /></label>
         ${create ? `<label class="field">Password again<input id="si-pass2" type="password" autocomplete="new-password" maxlength="128" /></label><p class="help" style="margin:0">3 to 20 letters, numbers, - or _ for the username. At least 8 characters for the password.</p>` : ""}
         <button type="submit" class="btn primary" id="si-go">${create ? "Create account" : "Sign in"}</button>
       </form>
+      ${create ? "" : `<p><button type="button" class="linkish" id="si-forgot">Forgot your password?</button></p>`}
       ${
         cfg.google || cfg.discord
           ? `<p class="section-title">Or</p><div class="row" style="flex-wrap:wrap;gap:8px">${cfg.google ? `<button type="button" class="btn" id="si-google">Continue with Google</button>` : ""}${cfg.discord ? `<button type="button" class="btn" id="si-discord">Continue with Discord</button>` : ""}</div>`
           : ""
       }
-      ${create ? "" : `<p class="help" style="margin:0">Forgot your password? Ask an admin to reset it.</p>`}
       <p id="si-note" class="modal-note" hidden></p>`;
     for (const b of m.el.querySelectorAll<HTMLButtonElement>("[data-mode]"))
       b.addEventListener("click", () => {
-        create = b.dataset.mode === "create";
+        mode = b.dataset.mode as Mode;
         render();
       });
+    m.el.querySelector("#si-forgot")?.addEventListener("click", () => {
+      mode = "forgot";
+      render();
+    });
     m.el.querySelector("#si-google")?.addEventListener("click", () => {
       location.href = "/api/auth/google";
     });
@@ -85,67 +92,69 @@ export function openSignIn(account: Account, opts: { create?: boolean; done: () 
     });
     m.el.querySelector<HTMLInputElement>("#si-user")?.focus();
   };
+
+  const renderForgot = () => {
+    m.body.innerHTML = cfg.email
+      ? `<p>Enter your username or email. If the account has a confirmed email, we'll send a link to choose a new password.</p>
+        <form id="fp-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
+          <label class="field">Username or email<input id="fp-login" type="text" autocomplete="username" maxlength="254" spellcheck="false" /></label>
+          <button type="submit" class="btn primary" id="fp-go">Send reset link</button>
+        </form>
+        <p class="help" style="margin:0">No email on your account? Ask an admin to reset your password.</p>
+        <p><button type="button" class="linkish" id="fp-back">Back to sign in</button></p>
+        <p id="fp-note" class="modal-note" hidden></p>`
+      : `<p>Ask an admin to reset your password. They'll give you a temporary one to sign in with, which you can change from your account page.</p>
+        <p><button type="button" class="linkish" id="fp-back">Back to sign in</button></p>`;
+    m.el.querySelector("#fp-back")?.addEventListener("click", () => {
+      mode = "in";
+      render();
+    });
+    const status = m.el.querySelector<HTMLElement>("#fp-note");
+    m.el.querySelector<HTMLFormElement>("#fp-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!status) return;
+      const login = m.el.querySelector<HTMLInputElement>("#fp-login")?.value.trim() ?? "";
+      if (!login) return note(status, "Enter your username or email.", "bad");
+      const go = m.el.querySelector<HTMLButtonElement>("#fp-go") as HTMLButtonElement;
+      go.disabled = true;
+      try {
+        await api.forgot(login);
+        note(status, "If that account has a confirmed email, a reset link is on its way. It works for an hour.", "ok");
+      } catch (err) {
+        note(status, (err as Error).message, "bad");
+        go.disabled = false;
+      }
+    });
+    m.el.querySelector<HTMLInputElement>("#fp-login")?.focus();
+  };
   render();
 }
 
-export function openAccountPanel(account: Account, opts: { changed: () => void }): void {
-  const me = account.me;
-  if (!me) return;
-  const a = me.account;
-  const m = openModal({ title: "Your account", icon: "user" });
+/** From the emailed link (`/#reset=<token>`): choose a new password, which also signs you in. */
+export function openResetPassword(account: Account, token: string, done: (ok: boolean) => void): void {
+  const m = openModal({ title: "Choose a new password", icon: "lock" });
   m.body.innerHTML = `
-    <div class="row"><div class="grow"><b>${esc(a.name)}</b> ${roleBadge(a.role)}<br><small class="dim">${a.username ? `Username ${esc(a.username)}` : "No username yet"}${a.email ? ` · ${esc(a.email)}` : ""}</small></div></div>
-    <p class="section-title">Google</p>
-    ${
-      a.google
-        ? `<p class="dim">Linked. You can sign in with Google.</p>`
-        : account.config.google
-          ? `<div class="row"><span class="grow dim">Link Google to sign in with it, and to add your email.</span><button type="button" class="btn" id="ac-google">Link Google</button></div>`
-          : `<p class="dim">Google sign-in isn't set up on this server yet.</p>`
-    }
-    <p class="section-title">${a.hasPassword ? "Change password" : "Add a username and password"}</p>
-    <form id="ac-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
-      ${
-        a.hasPassword
-          ? `<input type="text" autocomplete="username" value="${esc(a.username ?? "")}" hidden />
-             <label class="field">Current password<input id="ac-cur" type="password" autocomplete="current-password" /></label>`
-          : `<label class="field">Username<input id="ac-user" type="text" autocomplete="username" maxlength="20" spellcheck="false" /></label>`
-      }
-      <label class="field">New password<input id="ac-new" type="password" autocomplete="new-password" maxlength="128" /></label>
-      <button type="submit" class="btn" id="ac-save">${a.hasPassword ? "Change password" : "Add username and password"}</button>
+    <form id="rp-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
+      <label class="field">New password<input id="np-1" type="password" autocomplete="new-password" maxlength="128" /></label>
+      <label class="field">New password again<input id="np-2" type="password" autocomplete="new-password" maxlength="128" /></label>
+      <p class="help" style="margin:0">At least 8 characters. This signs you out everywhere else.</p>
+      <button type="submit" class="btn primary" id="np-go">Set password and sign in</button>
     </form>
-    <p id="ac-note" class="modal-note" hidden></p>`;
-  m.foot.innerHTML = `${a.role === "admin" ? `<button type="button" class="btn" id="ac-admin">${icon("userCog")} Admin</button>` : ""}<button type="button" class="btn" id="ac-out">${icon("logOut")} Sign out</button><button type="button" class="btn primary" id="ac-close">Close</button>`;
-  const status = m.el.querySelector<HTMLElement>("#ac-note") as HTMLElement;
+    <p id="np-note" class="modal-note" hidden></p>`;
+  const status = m.el.querySelector<HTMLElement>("#np-note") as HTMLElement;
   const val = (id: string) => m.el.querySelector<HTMLInputElement>(id)?.value ?? "";
-  m.el.querySelector("#ac-google")?.addEventListener("click", () => {
-    location.href = "/api/auth/google";
-  });
-  m.el.querySelector<HTMLFormElement>("#ac-form")?.addEventListener("submit", async (e) => {
+  m.el.querySelector<HTMLFormElement>("#rp-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (val("#np-1") !== val("#np-2")) return note(status, "The passwords don't match.", "bad");
     try {
-      const updated = await api.setPassword(
-        a.hasPassword
-          ? { current: val("#ac-cur"), password: val("#ac-new") }
-          : { username: val("#ac-user").trim(), password: val("#ac-new") },
-      );
-      account.set(updated);
-      if (a.hasPassword) note(status, "Password changed.", "ok");
-      else {
-        m.close();
-        opts.changed();
-      }
+      account.set(await api.resetPassword(token, val("#np-1")));
+      m.close();
+      done(true);
     } catch (err) {
       note(status, (err as Error).message, "bad");
     }
   });
-  m.el.querySelector("#ac-admin")?.addEventListener("click", () => openAdmin(account));
-  m.el.querySelector("#ac-out")?.addEventListener("click", async () => {
-    await account.logout();
-    m.close();
-    opts.changed();
-  });
-  m.el.querySelector("#ac-close")?.addEventListener("click", () => m.close());
+  m.el.querySelector<HTMLInputElement>("#np-1")?.focus();
 }
 
 /** Admin page: find accounts, change roles, reset passwords. Guests aren't listed. */

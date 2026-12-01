@@ -112,6 +112,7 @@ are optional extras that switch on once their secrets are set on the API Worker 
 | Google sign-in | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client of type Web, redirect `https://<realtime host>/api/auth/google/callback` |
 | Discord sign-in | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | See below |
 | In-game reports | `GITHUB_REPORTS_TOKEN` | Fine-grained token on this repo with Issues and Contents read/write |
+| Email (confirm address, reset password) | none: `send_email` binding + `EMAIL_FROM` var | Onboard the sender's domain: `npx wrangler email sending enable <domain>` |
 
 Make the first admin with the D1 command in `workers/api/wrangler.jsonc`; after that, admins manage roles from the
 in-game admin page (Account → Admin).

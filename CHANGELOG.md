@@ -13,6 +13,11 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Added
 
+- An Account page in the menus: your name (which you can change), role, member since, characters, wins, losses and
+  rating, and how you sign in. Google accounts aren't asked for a password: one is an optional extra.
+- Email: add an address from the Account page and confirm it from the link we send. A confirmed email can be used
+  to sign in, and to reset a forgotten password with "Forgot your password?" (a one-hour, single-use link). Other
+  players never see it.
 - Accounts with a username and password, no email needed. A guest who creates an account keeps its characters,
   gold and gear. Google sign-in is the other way in (once its credentials are set on the API Worker), and can be
   linked to an account later, which also adds its email. Eight wrong passwords in 15 minutes lock that username for
@@ -43,6 +48,7 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Changed
 
+- The account popup is replaced by the Account page.
 - The version stamp and bug button no longer float over the corner of the screen. The version, About and Report a
   problem sit at the foot of the main menu, and the pause menu has Report a problem and About.
 
