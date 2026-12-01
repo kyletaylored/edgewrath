@@ -126,6 +126,9 @@ export class InputManager {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    // Typing in a form (sign-in, reports): leave the keys to the field.
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.code === "Tab" || e.code === "Space") e.preventDefault();
     if (e.code === "Escape") this.pausePending = true;
     this.keys.add(e.code);

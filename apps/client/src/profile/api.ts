@@ -39,11 +39,41 @@ export interface StashItem {
 }
 
 export interface Me {
-  account: { id: string; name: string; avatar: string | null; kind: "discord" | "dev" | "guest" };
+  account: {
+    id: string;
+    name: string;
+    avatar: string | null;
+    kind: "discord" | "dev" | "guest" | "password" | "google";
+    role: Role;
+    username: string | null;
+    hasPassword: boolean;
+    google: boolean;
+    email: string | null;
+  };
   wallet: { gold: number; materials: Record<string, number> };
   characters: ServerCharacter[];
   stash: StashItem[];
   rating?: { rating: number; rd: number; classStats: Record<string, { w: number; l: number }> };
+}
+
+export type Role = "player" | "dev" | "admin";
+
+export interface ServerConfig {
+  discord: boolean;
+  google: boolean;
+  password: boolean;
+  reports: boolean;
+  devLogin: boolean;
+}
+
+export interface AccountSummary {
+  id: string;
+  name: string;
+  username: string | null;
+  kind: string;
+  role: Role;
+  google: boolean;
+  createdAt: number;
 }
 
 export interface ShopListing {
@@ -80,7 +110,25 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  config: () => call<{ discord: boolean; devLogin: boolean }>("/api/config"),
+  config: () => call<ServerConfig>("/api/config"),
+  register: (username: string, password: string) =>
+    call<Me>("/api/auth/register", { method: "POST", body: JSON.stringify({ username, password }) }),
+  login: (username: string, password: string) =>
+    call<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  setPassword: (b: { username?: string; current?: string; password: string }) =>
+    call<Me>("/api/account/password", { method: "POST", body: JSON.stringify(b) }),
+  adminAccounts: (q: string) => call<{ accounts: AccountSummary[] }>(`/api/admin/accounts?q=${encodeURIComponent(q)}`),
+  adminSetRole: (id: string, role: Role) =>
+    call<{ ok: true }>(`/api/admin/accounts/${id}/role`, { method: "PUT", body: JSON.stringify({ role }) }),
+  adminResetPassword: (id: string) =>
+    call<{ password: string }>(`/api/admin/accounts/${id}/reset-password`, { method: "POST", body: "{}" }),
+  /** Multipart, so no JSON content type. */
+  report: async (form: FormData): Promise<{ number: number; url: string }> => {
+    const res = await fetch("/api/reports", { method: "POST", credentials: "same-origin", body: form });
+    const data = (await res.json().catch(() => null)) as { error?: string; number?: number; url?: string } | null;
+    if (!res.ok || !data?.url) throw new ApiError(res.status, data?.error ?? `HTTP ${res.status}`);
+    return { number: data.number ?? 0, url: data.url };
+  },
   me: () => call<Me>("/api/me"),
   session: () => call<{ me: Me | null }>("/api/session"),
   guest: () => call<Me>("/api/auth/guest", { method: "POST", body: "{}" }),

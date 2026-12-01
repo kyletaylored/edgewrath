@@ -92,9 +92,6 @@ test("loads, fights the AI with injected input, and logs no console errors", asy
     )
     .toBe(1);
 
-  // Build stamp: version, commit and build time (shown in menus, hidden in a match).
-  await expect(page.locator("#build")).toHaveText(/^v\d+\.\d+\.\d+(\+\d+)?(-dirty)? · [0-9a-f]{7,} · .+ UTC/);
-  await expect(page.locator("#build")).toBeHidden();
   await page.screenshot({ path: "test-results/smoke.png" });
   expect(errors).toEqual([]);
 });

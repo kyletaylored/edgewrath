@@ -219,7 +219,7 @@ export function llmsIndex(version: string, origin = ""): string {
     "## Optional",
     "",
     "- [Play](/): the game itself",
-    "- [Report a bug](https://github.com/kyletaylored/edgewrath/issues/new?template=bug_report.yml): GitHub issue form",
+    "- [Report a bug](https://github.com/kyletaylored/edgewrath/issues/new?template=bug_report.yml): GitHub issue form. In the game, Report a problem (main and pause menus) files the issue itself, labelled from: player, from: dev or from: admin, with an optional screenshot and log",
     "",
   ].join("\n");
 }

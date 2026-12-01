@@ -8,13 +8,13 @@ authoritative realtime server runs on Cloudflare Durable Objects. See [`prd.md`]
 [`docs/decisions.md`](docs/decisions.md) for the choices made while building it.
 
 **Status:** M1 (offline combat) and M2 (networked 1v1, go/no-go **GO** on Durable Objects) are done. M3 (accounts
-and economy) is built: D1 schema, dev login plus Discord OAuth (waiting on app credentials), 5 character slots with
+and economy) is built: D1 schema, username and password accounts (Google and Discord optional), 5 character slots with
 traits, stash-backed loadouts, a shop with daily rotation and sell-back, and server-paid casual PvP rewards. Guest
 accounts need no sign-in. M4 (Horde) is built: waves, bosses, blessings, boss drops, the `HordeRun` Durable Object,
 and Dragonscale crafting at the blacksmith. M5 is built: Bard, Paladin and Rogue are playable, all five classes
 have 3-branch skill trees with respec, and Quick Match offers a casual queue (by Gear Score) and a ranked queue
 (Glicko-2, Steel-normalized gear, 20-point skill budget), both region-aware. Characters and enemies use the
-KayKit CC0 models. Discord sign-in is still waiting on app credentials.
+KayKit CC0 models.
 
 ## Layout
 
@@ -102,6 +102,20 @@ The networked Playwright test needs a running realtime Worker:
 $env:EDGEWRATH_NET_URL = "https://edgewrath-realtime-dev.<account>.workers.dev"; pnpm test:e2e net
 ```
 
+## Sign-in and reports
+
+Players can stay guests, or create an account with a username and password (no email needed). Google and Discord
+are optional extras that switch on once their secrets are set on the API Worker (`workers/api`):
+
+| Feature | Secrets | Notes |
+|---|---|---|
+| Google sign-in | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth client of type Web, redirect `https://<realtime host>/api/auth/google/callback` |
+| Discord sign-in | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | See below |
+| In-game reports | `GITHUB_REPORTS_TOKEN` | Fine-grained token on this repo with Issues and Contents read/write |
+
+Make the first admin with the D1 command in `workers/api/wrangler.jsonc`; after that, admins manage roles from the
+in-game admin page (Account → Admin).
+
 ## Discord sign-in
 
 1. Create an application at https://discord.com/developers/applications. Under **OAuth2**, add the redirect
@@ -117,8 +131,8 @@ npx wrangler secret put DISCORD_CLIENT_ID --env dev
 npx wrangler secret put DISCORD_CLIENT_SECRET --env dev
 ```
 
-For local `wrangler dev`, put the same two values in `workers/api/.dev.vars` (gitignored). The **Sign in with
-Discord** button appears once both are set.
+For local `wrangler dev`, put the same two values in `workers/api/.dev.vars` (gitignored). The **Continue with
+Discord** button appears in the sign-in dialog once both are set.
 
 ## Releases
 

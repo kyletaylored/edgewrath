@@ -62,6 +62,13 @@ Visibility as a pipeline, and each production deploy as a DORA deployment. That 
 (secret) on both Workers; without it the commands still run and nothing is reported. The README badges read the
 `Workers Builds: <worker>` check runs on `main`.
 
+D1 migrations (`packages/db/migrations`) apply in the `edgewrath-api` build, as a `migrate` step before its deploy:
+to `edgewrath-db` on `main`, and to `edgewrath-db-dev` for pull request previews (so a PR's migration reaches the
+shared dev database before it merges). A failed migration stops the deploy. Only the API runs them, so a change
+that both migrates and needs the new schema in `edgewrath-realtime` can briefly run the realtime Worker against
+the old schema if its build finishes first; keep migrations additive (new columns and tables, nothing dropped or
+renamed in the same release that stops using them).
+
 - Watch paths, api: `workers/api/*`, `packages/content/*`, `packages/db/*`, `packages/sim/*`, `package.json`,
   `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`. Realtime: `workers/realtime/*`, `apps/client/*`,
   `packages/*` and the same four root files. A Worker that gains a workspace dependency needs its path added.
@@ -82,8 +89,24 @@ Visibility as a pipeline, and each production deploy as a DORA deployment. That 
 
 ## Bug reports
 
-- The in-game bug button (`ui/BugReport.ts`) opens `.github/ISSUE_TEMPLATE/bug_report.yml` prefilled by field id.
-  Renaming a form field id breaks the prefill, so change both together. Never put player data in the URL.
+- The in-game Report a problem dialog (`ui/BugReport.ts`) posts to `POST /api/reports`
+  (`workers/api/src/reports.ts`), which files the issue with the `GITHUB_REPORTS_TOKEN` secret (fine-grained:
+  Issues and Contents read/write on the repo). Screenshots and logs are committed to the orphan
+  `report-attachments` branch and embedded, so they're public like the issue. Labels: `bug` / `enhancement` /
+  `question`, `from: player|dev|admin` (the reporter's role) and `needs-triage`. Players appear by a short account
+  id only; never put player names, usernames or emails in an issue.
+- Without the API (offline, or no token) the dialog opens `.github/ISSUE_TEMPLATE/bug_report.yml` prefilled by
+  field id. Renaming a form field id breaks the prefill, so change both together. Never put player data in the URL.
+
+## Accounts and roles
+
+- Sign-in: guest (cookie only), username + password (PBKDF2, no email), Google (`GOOGLE_CLIENT_ID` /
+  `GOOGLE_CLIENT_SECRET`), Discord, and dev login outside production. Signing up or linking Google as a guest
+  upgrades that guest in place, so progress is kept. Logic lives in `packages/db/src/auth.ts`.
+- Roles (`accounts.role`): `player`, `dev`, `admin`. Admins manage them on the in-game admin page
+  (`ui/AccountDialogs.ts`, `/api/admin/*`). The first admin is set with the D1 command in
+  `workers/api/wrangler.jsonc`. There is always at least one admin.
+- Email verification and password reset by email need an email sender we don't have yet; admins reset passwords.
 - `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` (Claude, structured output, fixed label
   list) on new issues. It needs the `ANTHROPIC_API_KEY` repository secret and skips without it.
 

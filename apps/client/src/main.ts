@@ -3,24 +3,29 @@ import "@fontsource-variable/fraunces";
 import "@fontsource-variable/jetbrains-mono";
 import "./style.css";
 import "./ui/flow/flow.css";
-import { Engine } from "@babylonjs/core";
+import { Engine, Tools } from "@babylonjs/core";
 import { datadogRum } from "@datadog/browser-rum";
 import { CLASSES, type ClassId } from "@edgewrath/content";
 import type { AiMode, FighterLoadout } from "@edgewrath/sim";
 import { audio } from "./audio/Audio.js";
-import { BUILD, environment, mountBuildStamp, versionLabel } from "./build.js";
+import { BUILD, buildLabel, environment, versionLabel } from "./build.js";
 import { LocalGame } from "./game/LocalGame.js";
 import { LocalHorde } from "./game/LocalHorde.js";
 import { Session } from "./game/Session.js";
 import { InputManager } from "./input/InputManager.js";
 import type { OnlineChoice } from "./net/connect.js";
 import { Account, type CharacterView, resolveGear } from "./profile/roster.js";
-import { type BugContext, bugReportUrl, mountBugButton } from "./ui/BugReport.js";
+import { openAbout } from "./ui/AboutDialog.js";
+import { loginFailure } from "./ui/AccountDialogs.js";
+import { type BugContext, openReport } from "./ui/BugReport.js";
 import { showDialog } from "./ui/dialog.js";
 import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
 import { Hud } from "./ui/Hud.js";
+import { installLogCapture } from "./ui/log.js";
 import { Popups } from "./ui/Popups.js";
 import { mountSoundControl } from "./ui/SoundControl.js";
+
+installLogCapture();
 
 // Off on localhost so dev servers and e2e runs don't send sessions.
 if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOKEN && environment() !== "local") {
@@ -68,7 +73,7 @@ const input = new InputManager(canvas);
 const hud = new Hud(hudRoot);
 const popups = new Popups(popupRoot);
 mountSoundControl();
-mountBuildStamp();
+console.info(`EdgeWrath ${buildLabel()}`);
 
 interface OfflineChoice {
   player: FighterLoadout;
@@ -150,13 +155,8 @@ const session = new Session(engine, input, hud, popups, {
     showDialog(menuRoot, input, "Paused", "Catch your breath. The dice can wait.", [
       { label: "Resume", action: () => session.setPaused(false) },
       { label: "Quit to menu", action: () => toFlow((f) => f.mainMenu()) },
-      {
-        label: "Report a bug",
-        action: () => {
-          window.open(bugReportUrl(bugContext()), "_blank", "noopener");
-          session.setPaused(false);
-        },
-      },
+      { label: "Report a problem", action: () => void report() },
+      { label: "About", action: () => about() },
     ]);
   },
 });
@@ -186,7 +186,23 @@ function bugContext(): BugContext {
     : [`Screen: ${menuRoot.className.replace("flow", "").trim() || "menu"}`];
   return { mode, details, device: input.device };
 }
-mountBugButton(bugContext);
+
+/** PNG of the 3D view at up to 1280 px wide (the canvas doesn't keep its buffer, so render one for the shot). */
+async function captureView(): Promise<Blob | null> {
+  const scene = engine.scenes.find((s) => s.activeCamera);
+  if (!scene?.activeCamera) return null;
+  const width = Math.min(1280, engine.getRenderWidth());
+  const dataUrl = await Tools.CreateScreenshotAsync(engine, scene.activeCamera, { width, precision: 1 }, "image/png");
+  return (await fetch(dataUrl)).blob();
+}
+
+function report(): Promise<void> {
+  return openReport({ account, context: bugContext, capture: captureView });
+}
+
+function about(): void {
+  openAbout({ context: bugContext, report: () => void report() });
+}
 
 document.body.dataset.device = input.device;
 input.onDeviceChange((d) => {
@@ -199,6 +215,8 @@ const flow = new Flow({
   input,
   session,
   account,
+  about: () => about(),
+  report: () => void report(),
   play(profile, setup) {
     current = { profile, setup };
     const player = resolveGear(profile, profile.gear, account.roster.inventory());
@@ -337,7 +355,13 @@ if (auto === "offline") {
 } else {
   // Restore the session (or log in as ?devUser= in dev) before showing menus.
   const ready = account.init(params.get("devUser"));
-  if (params.has("menu")) void ready.then(() => flow.mainMenu());
+  // Back from a Google or Discord sign-in: say how it went, and drop the query so a reload doesn't repeat it.
+  const login = params.get("login");
+  if (login) {
+    const reason = params.get("reason");
+    history.replaceState(null, "", location.pathname);
+    void ready.then(() => flow.mainMenu(login === "ok" ? "Signed in." : loginFailure(reason)));
+  } else if (params.has("menu")) void ready.then(() => flow.mainMenu());
   else {
     flow.splash();
     void ready;

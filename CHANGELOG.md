@@ -13,6 +13,20 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Added
 
+- Accounts with a username and password, no email needed. A guest who creates an account keeps its characters,
+  gold and gear. Google sign-in is the other way in (once its credentials are set on the API Worker), and can be
+  linked to an account later, which also adds its email. Eight wrong passwords in 15 minutes lock that username for
+  the rest of the window.
+- Roles: player, dev and admin. Admins get an in-game admin page to find accounts, change roles and reset
+  passwords (a one-time temporary password, which also signs the account out).
+- Report a problem: an in-game dialog for bugs, feature requests and questions, with an optional screenshot of the
+  3D view and the game's last 500 log lines. The API files it as a GitHub issue labelled `from: player`,
+  `from: dev` or `from: admin`, with the attachments embedded from the `report-attachments` branch. Players show
+  up anonymously in the issue; devs and admins by name. Without the API it opens the GitHub form instead.
+- Database migrations apply automatically in the API Worker's Cloudflare build, before it deploys (production on
+  `main`, the dev database for pull request previews), and show as a `migrate` step in Datadog CI Visibility.
+- About dialog: version, commit and build date, copy diagnostic information, links to the field guide and source,
+  and the credits from `CREDITS.md`.
 - Datadog traces and logs for both Workers (`edgewrath-api`, `edgewrath-realtime`, including the match room,
   matchmaker and horde Durable Objects), exported by Workers Observability to the account's Datadog OTLP
   destinations. Request URLs are recorded without their query string, so guest ids and OAuth codes stay out.
@@ -26,6 +40,11 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 - Datadog CI Visibility for Workers Builds: each Cloudflare build reports as a pipeline (`<worker> deploy` or
   `<worker> preview`) with a step per command, and production deploys report DORA deployments. README badges
   show each Worker's latest build on `main`.
+
+### Changed
+
+- The version stamp and bug button no longer float over the corner of the screen. The version, About and Report a
+  problem sit at the foot of the main menu, and the pause menu has Report a problem and About.
 
 ## [0.8.2] - 2026-11-28
 

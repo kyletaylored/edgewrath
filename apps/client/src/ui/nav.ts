@@ -1,4 +1,5 @@
 import type { InputManager } from "../input/InputManager.js";
+import { isModalOpen } from "./modal.js";
 
 /**
  * Spatial focus navigation for menus: arrow keys / D-pad / left stick move focus to the
@@ -29,7 +30,7 @@ export class FocusNav {
     window.addEventListener("keydown", this.onKey, true);
     const tick = () => {
       if (!this.active) return;
-      const edges = this.input.padEdges();
+      const edges = isModalOpen() ? new Set<string>() : this.input.padEdges();
       if (edges.has("up")) this.move(0, -1);
       if (edges.has("down")) this.move(0, 1);
       if (edges.has("left")) this.horizontal(-1);
@@ -58,6 +59,8 @@ export class FocusNav {
   }
 
   private onKey = (e: KeyboardEvent): void => {
+    // A modal (report, about, account) owns the keyboard while it's open.
+    if (isModalOpen()) return;
     const t = e.target as HTMLElement | null;
     const typing = t instanceof HTMLInputElement && t.type === "text";
     switch (e.key) {

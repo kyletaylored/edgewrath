@@ -1,0 +1,332 @@
+/* Modal panels: report a problem, about, sign-in, account, admin (D-080: warm ink, one red accent). */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 9, 8, 0.6);
+  backdrop-filter: blur(2px);
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(820px, calc(100vh - 32px));
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--bg-1);
+  color: var(--ink);
+  font: 400 14px / 1.45 var(--font-ui);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.modal.wide {
+  width: min(760px, 100%);
+}
+
+.modal > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.modal > header .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--ink-2);
+}
+.modal > header h2 {
+  flex: 1;
+  margin: 0;
+  font: 600 16px / 1.2 var(--font-ui);
+}
+.modal-x {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.modal-x:hover,
+.modal-x:focus-visible {
+  background: var(--bg-3);
+  color: var(--ink);
+}
+
+/* The body's gap spaces paragraphs; default margins would double it. */
+.modal p {
+  margin: 0;
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+}
+.modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.modal-foot:empty {
+  display: none;
+}
+
+.modal label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+.modal input[type="text"],
+.modal input[type="password"],
+.modal input[type="search"],
+.modal textarea,
+.modal select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--bg-0);
+  color: var(--ink);
+  font: 400 14px / 1.4 var(--font-ui);
+}
+.modal textarea {
+  min-height: 130px;
+  resize: vertical;
+}
+.modal input:focus,
+.modal textarea:focus,
+.modal select:focus {
+  outline: none;
+  border-color: var(--accent-line);
+}
+
+.modal button.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--ink);
+  font: 600 13px / 1.2 var(--font-ui);
+  cursor: pointer;
+}
+.modal button.btn:hover:not(:disabled),
+.modal button.btn:focus-visible {
+  background: var(--bg-3);
+}
+.modal button.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.modal button.btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.modal button.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.modal button.btn .ico {
+  width: 14px;
+  height: 14px;
+}
+
+/* Segmented control: report type, sign in / create account. */
+.modal .segmented {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.modal .segmented button {
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 13px / 1.2 var(--font-ui);
+  cursor: pointer;
+}
+.modal .segmented button + button {
+  border-left: 1px solid var(--line-2);
+}
+.modal .segmented button[aria-pressed="true"] {
+  background: var(--bg-3);
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.modal .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.modal .row > .grow {
+  flex: 1;
+}
+
+.modal .section-title {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font: 600 13px / 1.2 var(--font-ui);
+}
+.modal .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.modal .check input {
+  accent-color: var(--accent);
+}
+.modal .help {
+  margin: -6px 0 0 24px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.modal .dim {
+  color: var(--ink-3);
+}
+.modal .shot {
+  display: block;
+  max-width: 240px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+}
+.modal-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--ink-2);
+}
+.modal-note.ok {
+  color: var(--good);
+}
+.modal-note.bad {
+  color: var(--bad-ink);
+}
+.modal a {
+  color: var(--accent-ink);
+}
+.modal .mono {
+  font: 400 12px / 1.4 var(--font-mono);
+}
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font: 600 11px / 16px var(--font-ui);
+}
+.badge.admin {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+/* About: collapsible credit sections. */
+.modal details {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.modal details > summary {
+  color: var(--ink-2);
+  font: 600 12px / 1.4 var(--font-ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.modal .md {
+  overflow-x: auto;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.modal .md h3,
+.modal .md h4 {
+  margin: 12px 0 4px;
+  color: var(--ink);
+  font: 600 13px / 1.3 var(--font-ui);
+}
+.modal .md table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.modal .md th,
+.modal .md td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.modal .md code {
+  font: 400 12px / 1 var(--font-mono);
+}
+
+/* Admin accounts table. */
+.modal table.accounts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.modal table.accounts td,
+.modal table.accounts th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.modal table.accounts select {
+  width: auto;
+  padding: 4px 6px;
+}
+
+/* Menu footer: version, About and Report a problem, inside the menu layout (not floating over it). */
+.menu-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 18px;
+  color: var(--ink-3);
+  font: 400 12px / 1.4 var(--font-ui);
+}
+.menu-foot .ver {
+  font: 400 11px / 1.4 var(--font-mono);
+}
+.menu-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.menu-foot button:hover,
+.menu-foot button:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.menu-foot .ico {
+  width: 13px;
+  height: 13px;
+}

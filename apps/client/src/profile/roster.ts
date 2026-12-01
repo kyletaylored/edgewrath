@@ -13,7 +13,16 @@ import {
   xpToNext,
 } from "@edgewrath/content";
 import type { FighterLoadout } from "@edgewrath/sim";
-import { api, type Me, type ServerCharacter, type StoredLoadout } from "./api.js";
+import { api, type Me, type ServerCharacter, type ServerConfig, type StoredLoadout } from "./api.js";
+
+const OFFLINE_CONFIG: ServerConfig & { online: boolean } = {
+  discord: false,
+  google: false,
+  password: false,
+  reports: false,
+  devLogin: false,
+  online: false,
+};
 
 /**
  * One interface over the two places characters live: local guest saves (offline, no economy)
@@ -376,7 +385,7 @@ export class AccountRoster implements Roster {
 
 export class Account {
   me: Me | null = null;
-  config = { discord: false, devLogin: false, online: false };
+  config: ServerConfig & { online: boolean } = { ...OFFLINE_CONFIG };
   private guest = new GuestRoster();
   private acct = new AccountRoster(this);
   private listeners = new Set<() => void>();
@@ -399,7 +408,7 @@ export class Account {
       const cfg = await api.config();
       this.config = { ...cfg, online: true };
     } catch {
-      this.config = { discord: false, devLogin: false, online: false };
+      this.config = { ...OFFLINE_CONFIG };
       return;
     }
     try {
@@ -423,6 +432,22 @@ export class Account {
   /** Guest mode: a server account with no sign-in, kept by a long-lived cookie. */
   async playAsGuest(): Promise<void> {
     this.me = await api.guest();
+    this.emit();
+  }
+
+  async register(username: string, password: string): Promise<void> {
+    this.me = await api.register(username, password);
+    this.emit();
+  }
+
+  async login(username: string, password: string): Promise<void> {
+    this.me = await api.login(username, password);
+    this.emit();
+  }
+
+  /** Replace the cached account after a call that returns it (password changes). */
+  set(me: Me): void {
+    this.me = me;
     this.emit();
   }
 

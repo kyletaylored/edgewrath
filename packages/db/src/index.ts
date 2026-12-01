@@ -48,7 +48,12 @@ export interface AccountRow {
   display_name: string;
   avatar: string | null;
   created_at: number;
-  kind?: "discord" | "dev" | "guest";
+  kind?: "discord" | "dev" | "guest" | "password" | "google";
+  username?: string | null;
+  password_hash?: string | null;
+  google_sub?: string | null;
+  email?: string | null;
+  role?: "player" | "dev" | "admin";
 }
 
 export interface StashRow {
@@ -824,5 +829,6 @@ export async function ratingOf(db: D1Database, accountId: string) {
   };
 }
 
+export * from "./auth.js";
 export { type Glicko, glickoUpdate } from "./glicko.js";
 export type { ShopEntry };
