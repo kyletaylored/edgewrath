@@ -1,0 +1,19 @@
+# EdgeWrath UI Field Guide
+
+This site documents a flat-vector fantasy HUD design direction for EdgeWrath, a browser 1v1 fighting game with tabletop-RPG humor.
+
+## Start here
+- [Full design guide](design-guide.md): concepts, variations, tokens, typography, component rules, icon direction and implementation notes.
+- [Machine-readable tokens](tokens.json): color and typography tokens, shape guidance, and component principles.
+- [HTML guide](index.html): visual guide with illustrations and concept reference images.
+
+## Key design decision
+Recommended baseline is Classic Shield (HP anchor) + Minimalist stamina/rage bars + Banner Ribbon for wave/class announcements. Keep core UI flat, vector-first and readable. The arena is the spectacle; interface humor belongs in item names and flavor copy, not controls.
+
+## Assets
+- assets/variation-exploration.png
+- assets/vector-hud-reference.png
+- assets/ornate-hud-reference.png (secondary inspiration only)
+
+## Agent rules
+Use the guide as the primary source when generating or implementing EdgeWrath UI. Favor reusable SVG/CSS primitives. Avoid textures, heavy bevels, complex ornament and unnecessary overlays. If unspecified, choose the simpler implementation. Keep accessibility, readable states, reduced motion and contrast in mind.
