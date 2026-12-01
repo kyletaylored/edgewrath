@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/.wrangler", "!**/worker-configuration.d.ts", "!**/*.md"]
+    "includes": ["**", "!**/dist", "!**/.wrangler", "!**/worker-configuration.d.ts", "!**/*.md", "!_reference"]
   },
   "formatter": {
     "enabled": true,
