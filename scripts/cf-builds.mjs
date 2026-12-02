@@ -324,7 +324,9 @@ async function buildPlan() {
       const fieldChanges = diffSettings(fromApiSettings(remote), desired, kind);
       const varChanges = diffVars(remote.environment_variables, desired.vars, desired.secrets);
       // Turning previews on sends the whole base config, build token included.
-      const full = kind === "previews" && !current.previews_enabled;
+      // --update-existing-previews resends it even when unchanged, so existing
+      // Previews pick up base-config changes applied earlier without the flag.
+      const full = kind === "previews" && (!current.previews_enabled || !!flags["update-existing-previews"]);
       if (fieldChanges.length || varChanges.length || full)
         changes.push({ section: kind, apiKey, fieldChanges, varChanges, full, desired });
     }
@@ -369,6 +371,10 @@ function printPlan(steps) {
           real++;
           lines.push(`    previews: ${c.from ? "on" : "off"} → ${c.to ? "on" : "off"}`);
         } else {
+          if (c.full && !c.fieldChanges.length && !c.varChanges.length) {
+            real++;
+            lines.push(`    ${c.section}: resend base config to existing Previews`);
+          }
           for (const f of c.fieldChanges) {
             real++;
             lines.push(`    ${c.section}.${f.field}: ${fmt(f.from)} → ${fmt(f.to)}`);
