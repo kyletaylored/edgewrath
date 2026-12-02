@@ -75,6 +75,10 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   filed outside the game `from: dev`, and falls back to Claude or Gemini when Copilot fails. Its workflow runs on a pinned
   `ubuntu-26.04` with current checkout and setup-node actions.
 
+- CI runs on a pinned `ubuntu-26.04` and Node 26 with the current checkout, setup-node, pnpm and cache actions. It
+  cancels superseded pull request runs, caches Playwright's browser, skips the test job for changes to docs alone,
+  and ends in a single `ci-ok` check that branch rules can require.
+
 ### Fixed
 
 - Issue triage no longer fails on every issue. Its free fallback, GitHub Models, was retired.
