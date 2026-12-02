@@ -1,53 +1,66 @@
-# Summarize, label, and emit a developer routing brief for new issues against the field guide (llms-full.txt).
-# Hybrid provider auto-fallback (override via TRIAGE_PROVIDER=anthropic|gemini|github and optional TRIAGE_MODEL):
-#   1. ANTHROPIC_API_KEY secret -> Claude Haiku (claude-haiku-4-5)
-#   2. GEMINI_API_KEY secret    -> Google Gemini free tier (gemini-2.5-flash)
-#   3. Built-in GITHUB_TOKEN    -> GitHub Models free tier (openai/gpt-4o-mini, zero secrets required)
-# Optional: a DOCS_URL repository variable to read the guide from somewhere other than production.
+# Turns each new issue into an agent-ready spec: summary against the field guide (llms-full.txt), a clear title,
+# expected/actual, repro steps, acceptance checks, likely files and a routing brief, as a comment (with the spec as
+# JSON) plus labels. See scripts/triage/triage.ts.
+#
+# Providers, in order, falling through when one fails (pin one with the TRIAGE_PROVIDER variable):
+#   1. COPILOT_GITHUB_TOKEN secret -> GitHub Copilot CLI (Copilot Free works). A fine-grained token from a personal
+#      account with only the "Copilot Requests" permission. Copilot reads the code but gets no shell, writes or network.
+#   2. ANTHROPIC_API_KEY secret    -> Claude Haiku
+#   3. GEMINI_API_KEY secret       -> Gemini
+# Re-run by hand: Actions -> Issue triage -> Run workflow, with issue numbers or "untriaged".
+# Optional repository variables: DOCS_URL (guide location), TRIAGE_MODEL, TRIAGE_MAX_CREDITS (Copilot cap per issue).
 name: Issue triage
 
 on:
   issues:
     types: [opened]
+  workflow_dispatch:
+    inputs:
+      issues:
+        description: 'Issue numbers (e.g. "4 7 8"), or "untriaged" for every open issue without a triage comment'
+        required: true
+        default: untriaged
 
 permissions:
   contents: read
   issues: write
-  models: read
 
 concurrency:
-  group: triage-${{ github.event.issue.number }}
+  group: triage-${{ github.event.issue.number || 'manual' }}
 
 jobs:
   triage:
     # Skip bot-opened issues.
-    if: github.event.issue.user.type != 'Bot'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: github.event_name == 'workflow_dispatch' || github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/triage
-      - uses: actions/setup-node@v4
+          # Copilot reads the code, so no token may be left in .git/config for it to find.
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
-      - name: Install the Anthropic SDK (Anthropic mode only)
+          node-version: 26
+      - name: Install the providers that have a secret
         working-directory: scripts/triage
         env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          if [ -n "$COPILOT_GITHUB_TOKEN" ]; then npm install -g @github/copilot@1.0.118 --no-audit --no-fund; fi
           if [ -n "$ANTHROPIC_API_KEY" ]; then npm install --no-audit --no-fund; fi
       - name: Triage
         working-directory: scripts/triage
         env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          # Issue text goes through env, never interpolated into the script, so it can't inject shell commands.
-          ISSUE_TITLE: ${{ github.event.issue.title }}
-          ISSUE_BODY: ${{ github.event.issue.body }}
+          # Inputs go through env, never interpolated into the script, so they can't inject shell commands.
+          ISSUE_NUMBERS: ${{ github.event.issue.number || inputs.issues }}
           DOCS_URL: ${{ vars.DOCS_URL || 'https://edgewrath.kyletaylor.dev/llms-full.txt' }}
           TRIAGE_PROVIDER: ${{ vars.TRIAGE_PROVIDER || 'auto' }}
           TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || '' }}
+          TRIAGE_MAX_CREDITS: ${{ vars.TRIAGE_MAX_CREDITS || '50' }}
         run: node triage.ts

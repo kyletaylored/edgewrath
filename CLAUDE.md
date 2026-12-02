@@ -117,8 +117,12 @@ renamed in the same release that stops using them).
   page and confirm it from a link (`email_tokens`, hashed, 24 h); a confirmed email signs in like a username and
   enables "Forgot your password?" (1 h single-use link to `/#reset=<token>`, kept out of logs and RUM). Accounts
   without one still need an admin reset. Logic: `packages/db/src/email.ts`, mail: `workers/api/src/mail.ts`.
-- `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` (Claude, structured output, fixed label
-  list) on new issues. It needs the `ANTHROPIC_API_KEY` repository secret and skips without it.
+- `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` on new issues (or on demand: Run workflow
+  with issue numbers or `untriaged`). It turns each report into an agent-ready spec (clear title, expected/actual,
+  repro steps, acceptance checks, likely files, routing) posted as one comment marked `<!-- edgewrath-triage -->`
+  with the spec as JSON, sets kind/area/severity labels, and retitles the issue. Copilot gets read-only access to
+  the code (no shell, writes, URLs or GitHub tools) and the script does all writing; keep it that way, because issue
+  text is untrusted.
 
 ## Working here
 
@@ -151,6 +155,7 @@ Project subagents live in `.claude/agents/`, slash commands in `.claude/commands
 - **`/triage-brief <task or #issue>`** — runs `router-scout` (`haiku`) only for planning without editing files.
 - A `PostToolUse` hook automatically blocks `Math.random()`, `Date.now()`, `new Date()`, `performance.now()`, and
   `crypto.randomUUID()` edits inside `packages/sim/src/`.
-- `scripts/triage/triage.ts` auto-selects `ANTHROPIC_API_KEY` (`claude-haiku-4-5`) → `GEMINI_API_KEY`
-  (`gemini-2.5-flash` free tier) → built-in `GITHUB_TOKEN` via GitHub Models (`openai/gpt-4o-mini` free tier), and
-  posts a collapsed developer routing brief on bug issues that maps straight to `/route #<issue>`.
+- `scripts/triage/triage.ts` tries `COPILOT_GITHUB_TOKEN` (Copilot CLI, Free plan, auto model; a fine-grained token
+  with only the Copilot Requests permission) → `ANTHROPIC_API_KEY` (`claude-haiku-4-5`) → `GEMINI_API_KEY`, falling
+  through when one fails. GitHub Models is retired, so there is no secret-free fallback. Its routing maps straight to
+  `/route #<issue>`. Test locally with `TRIAGE_DRY_RUN=1` (prints instead of writing).
