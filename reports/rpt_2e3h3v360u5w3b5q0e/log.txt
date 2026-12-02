@@ -1,0 +1,5 @@
+05:53:03.854 info  EdgeWrath v0.8.2 · 5515936 · 2 Dec 2026, 03:51 UTC
+05:53:04.025 log   [Datadog TS Toolkit] Initializing plugin web scripts...
+05:53:04.025 log   [Datadog TS Toolkit] RUM Injector web script initialized
+05:53:04.025 log   [Datadog TS Toolkit] RUM Viewer web script initialized
+05:53:04.025 log   [Datadog TS Toolkit] Plugin web scripts initialization complete
