@@ -160,9 +160,9 @@ export async function loginPassword(
   input: { username: unknown; password: unknown },
   now = Date.now(),
 ): Promise<AccountRow> {
-  const key = typeof input.username === "string" ? input.username.trim().toLowerCase().slice(0, 40) : "";
+  const key = typeof input.username === "string" ? input.username.trim().toLowerCase().slice(0, 254) : "";
   const password = typeof input.password === "string" ? input.password : "";
-  if (!key || !password) throw new GameError(400, "Enter your username and password.");
+  if (!key || !password) throw new GameError(400, "Enter your username (or email) and password.");
   const fails = await db
     .prepare("SELECT count, window_start FROM login_failures WHERE username = ?")
     .bind(key)
@@ -170,7 +170,11 @@ export async function loginPassword(
   const inWindow = fails && now - fails.window_start < LOGIN_WINDOW_MS;
   if (inWindow && fails.count >= LOGIN_MAX_FAILURES)
     throw new GameError(429, "Too many tries. Wait 15 minutes, or ask an admin to reset your password.");
-  const account = await db.prepare("SELECT * FROM accounts WHERE username = ?").bind(key).first<AccountRow>();
+  // Username or verified email.
+  const account = await db
+    .prepare("SELECT * FROM accounts WHERE username = ? OR email = ?")
+    .bind(key, key)
+    .first<AccountRow>();
   if (!account || !(await verifyPassword(password.slice(0, PASSWORD_MAX), account.password_hash))) {
     await db
       .prepare(

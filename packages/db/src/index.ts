@@ -830,5 +830,6 @@ export async function ratingOf(db: D1Database, accountId: string) {
 }
 
 export * from "./auth.js";
+export * from "./email.js";
 export { type Glicko, glickoUpdate } from "./glicko.js";
 export type { ShopEntry };

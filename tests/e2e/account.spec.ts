@@ -42,6 +42,12 @@ test("a guest creates an account, keeps its gold, signs out and back in", async 
   await expect(page.locator(".acct")).toContainText(`@${user.toLowerCase()}`);
   expect((await page.evaluate(() => fetch("/api/me").then((r) => r.json()))).account.id).toBe(guestId);
 
+  // The account page: profile, and the password listed as a way to sign in.
+  await page.click("#ac-account");
+  await expect(page.locator(".flow.account")).toContainText("How you sign in");
+  await expect(page.locator(".flow.account")).toContainText(`Username ${user.toLowerCase()}`);
+  await page.click("#ap-back");
+
   await page.click("#ac-out");
   await page.click("#ac-signin");
   await page.fill("#si-user", user);

@@ -16,10 +16,12 @@ import {
   buy,
   type CharacterRow,
   changePassword,
+  confirmEmail,
   craftMythic,
   createCharacter,
   createGuestAccount,
   createSession,
+  finishPasswordReset,
   GameError,
   GUEST_SESSION_TTL_MS,
   getCharacter,
@@ -30,10 +32,12 @@ import {
   loginPassword,
   parseLoadout,
   parseSkills,
+  pendingEmail,
   randomToken,
   ratingOf,
   readCookie,
   registerPassword,
+  removeEmail,
   resetPassword,
   resolveLoadout,
   respec,
@@ -42,14 +46,18 @@ import {
   type StashRow,
   saveSkills,
   sell,
+  setDisplayName,
   setRole,
   shopToday,
   signInWithGoogle,
+  startEmailVerify,
+  startPasswordReset,
   upsertAccount,
   validateLoadout,
   validateNewCharacter,
   walletOf,
 } from "@edgewrath/db";
+import { emailEnabled, sendResetEmail, sendVerifyEmail } from "./mail.js";
 import { fileReport } from "./reports.js";
 import { logError, tagSpan } from "./telemetry.js";
 
@@ -63,6 +71,9 @@ export interface Env {
   /** Fine-grained GitHub token for in-game reports (Issues + Contents read/write on the repo). */
   GITHUB_REPORTS_TOKEN?: string;
   REPORTS_REPO?: string;
+  /** Cloudflare Email Sending binding, and the sender on an onboarded domain. */
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
 }
 
 const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
@@ -134,6 +145,8 @@ async function me(env: Env, account: AccountRow) {
       hasPassword: !!account.password_hash,
       google: !!account.google_sub,
       email: account.email ?? null,
+      pendingEmail: await pendingEmail(env.DB, account.id),
+      createdAt: account.created_at,
     },
     wallet,
     characters: chars.results.map((c) => characterJson(c, stash)),
@@ -170,6 +183,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
       password: true,
       reports: !!env.GITHUB_REPORTS_TOKEN,
+      email: emailEnabled(env),
       devLogin: devLoginAllowed(env),
     });
   }
@@ -351,6 +365,30 @@ async function route(req: Request, env: Env): Promise<Response> {
     return new Response(null, { status: 302, headers });
   }
 
+  // Email verification link (from the "add email" mail). GET because it's a link; the token is single-use.
+  if (path === "/api/auth/email/verify" && method === "GET") {
+    const ok = await confirmEmail(env.DB, url.searchParams.get("token"));
+    return Response.redirect(`${url.origin}/?email=${ok ? "verified" : "failed"}`, 302);
+  }
+
+  // Forgot password: always the same answer, so it can't be used to find accounts or addresses.
+  if (path === "/api/auth/forgot" && method === "POST") {
+    if (!emailEnabled(env)) throw new GameError(503, "Password reset by email isn't set up yet. Ask an admin.");
+    const reset = await startPasswordReset(env.DB, (await body(req)).login);
+    if (reset) {
+      // The token goes in the fragment so it never reaches a server log or the RUM view URL.
+      await sendResetEmail(env, reset.email, `${url.origin}/#reset=${reset.token}`).catch((e) =>
+        logError("reset_email_failed", e, { account: reset.account.id }),
+      );
+    }
+    return json({ ok: true });
+  }
+
+  if (path === "/api/auth/reset" && method === "POST") {
+    const b = await body(req);
+    return signedIn(req, env, await finishPasswordReset(env.DB, b.token, b.password));
+  }
+
   if (path === "/api/auth/logout" && method === "POST") {
     const token = readCookie(req.headers.get("Cookie"), SESSION_COOKIE);
     if (token)
@@ -379,6 +417,28 @@ async function route(req: Request, env: Env): Promise<Response> {
     const b = await body(req);
     if (account.password_hash) await changePassword(env.DB, account, b.current, b.password);
     else await addPassword(env.DB, account, { username: b.username, password: b.password });
+    return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
+  }
+
+  if (path === "/api/account/email" && method === "POST") {
+    if (!emailEnabled(env)) throw new GameError(503, "Email isn't set up on this server yet.");
+    const { email, token } = await startEmailVerify(env.DB, account, (await body(req)).email);
+    try {
+      await sendVerifyEmail(env, email, `${url.origin}/api/auth/email/verify?token=${token}`);
+    } catch (e) {
+      logError("verify_email_failed", e, { account: account.id });
+      throw new GameError(502, "We couldn't send the email. Try again in a minute.");
+    }
+    return json(await me(env, account));
+  }
+
+  if (path === "/api/account/email/remove" && method === "POST") {
+    await removeEmail(env.DB, account);
+    return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
+  }
+
+  if (path === "/api/account/name" && method === "PUT") {
+    await setDisplayName(env.DB, account, (await body(req)).name);
     return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
   }
 

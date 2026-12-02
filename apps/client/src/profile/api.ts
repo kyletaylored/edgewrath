@@ -49,6 +49,9 @@ export interface Me {
     hasPassword: boolean;
     google: boolean;
     email: string | null;
+    /** An address waiting for its confirmation link to be followed. */
+    pendingEmail: string | null;
+    createdAt: number;
   };
   wallet: { gold: number; materials: Record<string, number> };
   characters: ServerCharacter[];
@@ -63,6 +66,7 @@ export interface ServerConfig {
   google: boolean;
   password: boolean;
   reports: boolean;
+  email: boolean;
   devLogin: boolean;
 }
 
@@ -117,6 +121,13 @@ export const api = {
     call<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   setPassword: (b: { username?: string; current?: string; password: string }) =>
     call<Me>("/api/account/password", { method: "POST", body: JSON.stringify(b) }),
+  addEmail: (email: string) => call<Me>("/api/account/email", { method: "POST", body: JSON.stringify({ email }) }),
+  removeEmail: () => call<Me>("/api/account/email/remove", { method: "POST", body: "{}" }),
+  setName: (name: string) => call<Me>("/api/account/name", { method: "PUT", body: JSON.stringify({ name }) }),
+  forgot: (login: string) =>
+    call<{ ok: true }>("/api/auth/forgot", { method: "POST", body: JSON.stringify({ login }) }),
+  resetPassword: (token: string, password: string) =>
+    call<Me>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
   adminAccounts: (q: string) => call<{ accounts: AccountSummary[] }>(`/api/admin/accounts?q=${encodeURIComponent(q)}`),
   adminSetRole: (id: string, role: Role) =>
     call<{ ok: true }>(`/api/admin/accounts/${id}/role`, { method: "PUT", body: JSON.stringify({ role }) }),

@@ -37,10 +37,12 @@ import {
   MAX_SLOTS,
   resolveGear,
 } from "../../profile/roster.js";
-import { openAccountPanel, openSignIn, roleBadge } from "../AccountDialogs.js";
+import { openSignIn, roleBadge } from "../AccountDialogs.js";
 import { showDialog } from "../dialog.js";
 import { icon } from "../icons.js";
+import { note } from "../modal.js";
 import { FocusNav } from "../nav.js";
+import { accountPageHtml, bindAccountPage } from "./accountPage.js";
 import {
   ARMOR_ICON,
   armorCardHtml,
@@ -335,7 +337,7 @@ export class Flow {
     });
     this.on("#ac-signin", "click", () => openSignIn(a, { done: after }));
     this.on("#ac-create", "click", () => openSignIn(a, { create: true, done: after }));
-    this.on("#ac-account", "click", () => openAccountPanel(a, { changed: after }));
+    this.on("#ac-account", "click", () => this.accountPage());
     const dev = this.root.querySelector<HTMLInputElement>("#ac-dev");
     const go = async () => {
       const name = dev?.value.trim() ?? "";
@@ -351,6 +353,26 @@ export class Flow {
     dev?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") void go();
     });
+  }
+
+  // ------------------------------------------------------------ account page
+
+  accountPage(open: Parameters<typeof accountPageHtml>[1] = "", msg?: [string, "ok" | "bad"]): void {
+    const account = this.deps.account;
+    if (!account.me || account.me.account.kind === "guest") {
+      this.mainMenu();
+      return;
+    }
+    this.mount("account panel-left", accountPageHtml(account, open));
+    bindAccountPage(this.root, account, {
+      rerender: (o, m) => this.accountPage(o, m),
+      back: () => this.mainMenu(),
+      signedOut: () => this.mainMenu("Signed out."),
+    });
+    if (msg) {
+      const el = this.root.querySelector<HTMLElement>("#ap-note");
+      if (el) note(el, msg[0], msg[1]);
+    }
   }
 
   // ------------------------------------------------------------ splash
