@@ -666,10 +666,16 @@ ${comment(issue, t, provider)}`);
   else await githubJson(`/issues/${n}/comments`, { method: "POST", body });
 
   await githubJson(`/issues/${n}/labels`, { method: "POST", body: JSON.stringify({ labels }) });
-  const stale = ["needs-triage", ...Object.values(KIND_LABEL).filter((l) => l !== KIND_LABEL[t.kind])];
-  for (const l of stale) {
-    if (issue.labels.some((x) => x.name === l))
-      await github(`/issues/${n}/labels/${encodeURIComponent(l)}`, { method: "DELETE" });
+  // Drop what an earlier triage set and this one didn't: the other kinds, old areas and severities, and flags.
+  const owned = (name: string) =>
+    name === "needs-triage" ||
+    name.startsWith("area:") ||
+    name.startsWith("severity:") ||
+    ["not-a-bug", "needs-info", "duplicate", ...Object.values(KIND_LABEL)].includes(name);
+  for (const { name } of issue.labels) {
+    if (owned(name) && !labels.includes(name)) {
+      await github(`/issues/${n}/labels/${encodeURIComponent(name)}`, { method: "DELETE" });
+    }
   }
   const title = `${KIND_PREFIX[t.kind]} ${t.title}`;
   if (title !== issue.title) await githubJson(`/issues/${n}`, { method: "PATCH", body: JSON.stringify({ title }) });
