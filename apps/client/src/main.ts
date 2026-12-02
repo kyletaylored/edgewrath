@@ -14,9 +14,10 @@ import { LocalHorde } from "./game/LocalHorde.js";
 import { Session } from "./game/Session.js";
 import { InputManager } from "./input/InputManager.js";
 import type { OnlineChoice } from "./net/connect.js";
+import { api } from "./profile/api.js";
 import { Account, type CharacterView, resolveGear } from "./profile/roster.js";
 import { openAbout } from "./ui/AboutDialog.js";
-import { loginFailure, openResetPassword } from "./ui/AccountDialogs.js";
+import { loginFailure, openInvite, openResetPassword } from "./ui/AccountDialogs.js";
 import { type BugContext, openReport } from "./ui/BugReport.js";
 import { showDialog } from "./ui/dialog.js";
 import { Flow, type MatchSetup } from "./ui/flow/Flow.js";
@@ -29,12 +30,15 @@ installLogCapture();
 
 // A password-reset link (`/#reset=<token>`): take the token and clear the address bar before RUM or anything else
 // can record the URL.
-function takeResetToken(): string | null {
-  const token = /^#reset=([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+/** Take a `#reset=` or `#invite=` token out of the address bar (before RUM can record the URL). */
+function takeHashToken(kind: "reset" | "invite"): string | null {
+  const token = new RegExp(`^#${kind}=([\\w-]+)$`).exec(location.hash)?.[1] ?? null;
   if (token) history.replaceState(null, "", location.pathname);
   return token;
 }
+const takeResetToken = () => takeHashToken("reset");
 const resetToken = takeResetToken();
+const inviteToken = takeHashToken("invite");
 
 // Off on localhost so dev servers and e2e runs don't send sessions.
 if (import.meta.env.VITE_DD_APPLICATION_ID && import.meta.env.VITE_DD_CLIENT_TOKEN && environment() !== "local") {
@@ -367,7 +371,10 @@ if (auto === "offline") {
   // Back from a Google or Discord sign-in: say how it went, and drop the query so a reload doesn't repeat it.
   const login = params.get("login");
   const emailResult = params.get("email");
-  if (resetToken) {
+  if (inviteToken) {
+    flow.splash();
+    void ready.then(() => showInvite(inviteToken));
+  } else if (resetToken) {
     // Over the splash, not the main menu, which would make a guest account for a signed-out visitor.
     flow.splash();
     void ready.then(() =>
@@ -385,7 +392,16 @@ if (auto === "offline") {
   } else if (login) {
     const reason = params.get("reason");
     history.replaceState(null, "", location.pathname);
-    void ready.then(() => flow.mainMenu(login === "ok" ? "Signed in." : loginFailure(reason)));
+    const invite = params.get("invite");
+    const msg =
+      login !== "ok"
+        ? loginFailure(reason)
+        : invite === "accepted"
+          ? "Signed in. Your invite is accepted: welcome to EdgeWrath."
+          : invite === "failed"
+            ? "Signed in, but that invite had expired or was already used."
+            : "Signed in.";
+    void ready.then(() => flow.mainMenu(msg));
   } else if (params.has("menu")) void ready.then(() => flow.mainMenu());
   else {
     flow.splash();
@@ -393,11 +409,22 @@ if (auto === "offline") {
   }
 }
 
-// The reset link pasted into a tab that already has the game open only changes the hash: handle that too.
+// A reset or invite link pasted into a tab that already has the game open only changes the hash: handle that too.
 window.addEventListener("hashchange", () => {
+  const invite = takeHashToken("invite");
+  if (invite) return void showInvite(invite);
   const token = takeResetToken();
   if (token) openResetPassword(account, token, () => flow.mainMenu("Password changed. You're signed in."));
 });
+
+async function showInvite(token: string): Promise<void> {
+  try {
+    const info = await api.inviteInfo(token);
+    openInvite(account, token, info, (msg) => flow.mainMenu(msg));
+  } catch (e) {
+    flow.mainMenu((e as Error).message);
+  }
+}
 
 type RewardMsg = {
   guest: boolean;

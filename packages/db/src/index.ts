@@ -54,6 +54,8 @@ export interface AccountRow {
   google_sub?: string | null;
   email?: string | null;
   role?: "player" | "dev" | "admin";
+  last_seen_at?: number | null;
+  suspended_at?: number | null;
 }
 
 export interface StashRow {
@@ -176,12 +178,19 @@ export async function createGuestAccount(db: D1Database, now = Date.now()): Prom
 export async function accountFromRequest(db: D1Database, req: Request, now = Date.now()): Promise<AccountRow | null> {
   const token = readCookie(req.headers.get("Cookie"), SESSION_COOKIE);
   if (!token) return null;
-  return db
+  const account = await db
     .prepare(
       "SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?",
     )
     .bind(await hashToken(token), now)
     .first<AccountRow>();
+  if (!account || account.suspended_at) return null;
+  // "Last seen" for the admin page, written at most once an hour per account.
+  if (!account.last_seen_at || now - account.last_seen_at > 3600_000) {
+    await db.prepare("UPDATE accounts SET last_seen_at = ? WHERE id = ?").bind(now, account.id).run();
+    account.last_seen_at = now;
+  }
+  return account;
 }
 
 /** Create the account (with wallet and rating rows) if this identity is new. */
@@ -831,6 +840,7 @@ export async function ratingOf(db: D1Database, accountId: string) {
   };
 }
 
+export * from "./admin.js";
 export * from "./auth.js";
 export * from "./email.js";
 export { type Glicko, glickoUpdate } from "./glicko.js";

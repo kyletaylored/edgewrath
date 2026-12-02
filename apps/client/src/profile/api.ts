@@ -72,14 +72,44 @@ export interface ServerConfig {
   devLogin: boolean;
 }
 
-export interface AccountSummary {
+export interface AdminAccount {
   id: string;
   name: string;
   username: string | null;
   kind: string;
   role: Role;
+  email: string | null;
   google: boolean;
+  discord: boolean;
+  hasPassword: boolean;
+  characters: number;
+  gold: number;
   createdAt: number;
+  lastSeenAt: number | null;
+  suspended: boolean;
+}
+
+export interface AdminQuery {
+  q: string;
+  role: string;
+  signIn: string;
+  status: string;
+  sort: string;
+  dir: "asc" | "desc";
+  page: number;
+  pageSize: number;
+}
+
+export interface Invite {
+  id: string;
+  email: string;
+  role: Role;
+  status: "pending" | "accepted" | "expired" | "revoked";
+  invitedBy: string | null;
+  acceptedBy: string | null;
+  createdAt: number;
+  expiresAt: number;
+  acceptedAt: number | null;
 }
 
 export interface ShopListing {
@@ -117,10 +147,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   config: () => call<ServerConfig>("/api/config"),
-  register: (username: string, password: string) =>
-    call<Me>("/api/auth/register", { method: "POST", body: JSON.stringify({ username, password }) }),
-  login: (username: string, password: string) =>
-    call<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  register: (username: string, password: string, invite?: string) =>
+    call<Me>("/api/auth/register", { method: "POST", body: JSON.stringify({ username, password, invite }) }),
+  login: (username: string, password: string, invite?: string) =>
+    call<Me>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password, invite }) }),
   setPassword: (b: { username?: string; current?: string; password: string }) =>
     call<Me>("/api/account/password", { method: "POST", body: JSON.stringify(b) }),
   addEmail: (email: string) => call<Me>("/api/account/email", { method: "POST", body: JSON.stringify({ email }) }),
@@ -131,11 +161,36 @@ export const api = {
     call<{ ok: true }>("/api/auth/forgot", { method: "POST", body: JSON.stringify({ login }) }),
   resetPassword: (token: string, password: string) =>
     call<Me>("/api/auth/reset", { method: "POST", body: JSON.stringify({ token, password }) }),
-  adminAccounts: (q: string) => call<{ accounts: AccountSummary[] }>(`/api/admin/accounts?q=${encodeURIComponent(q)}`),
+  adminAccounts: (q: AdminQuery) =>
+    call<{ accounts: AdminAccount[]; total: number; page: number; pageSize: number }>(
+      `/api/admin/accounts?${new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)])).toString()}`,
+    ),
   adminSetRole: (id: string, role: Role) =>
     call<{ ok: true }>(`/api/admin/accounts/${id}/role`, { method: "PUT", body: JSON.stringify({ role }) }),
+  adminRename: (id: string, username: string) =>
+    call<{ ok: true }>(`/api/admin/accounts/${id}/username`, { method: "PUT", body: JSON.stringify({ username }) }),
   adminResetPassword: (id: string) =>
     call<{ password: string }>(`/api/admin/accounts/${id}/reset-password`, { method: "POST", body: "{}" }),
+  adminResetLink: (id: string) =>
+    call<{ sentTo: string }>(`/api/admin/accounts/${id}/reset-link`, { method: "POST", body: "{}" }),
+  adminSignOut: (id: string) =>
+    call<{ ok: true }>(`/api/admin/accounts/${id}/sign-out`, { method: "POST", body: "{}" }),
+  adminSuspend: (id: string, suspended: boolean) =>
+    call<{ ok: true }>(`/api/admin/accounts/${id}/suspend`, { method: "POST", body: JSON.stringify({ suspended }) }),
+  adminDelete: (id: string, confirm: string) =>
+    call<{ ok: true }>(`/api/admin/accounts/${id}`, { method: "DELETE", body: JSON.stringify({ confirm }) }),
+  invites: () => call<{ invites: Invite[] }>("/api/admin/invites"),
+  invite: (email: string, role: Role) =>
+    call<{ invites: Invite[] }>("/api/admin/invites", { method: "POST", body: JSON.stringify({ email, role }) }),
+  inviteAction: (id: string, action: "resend" | "revoke") =>
+    call<{ invites: Invite[] }>(`/api/admin/invites/${id}/${action}`, { method: "POST", body: "{}" }),
+  inviteInfo: (token: string) =>
+    call<{ email: string; role: Role; invitedBy: string | null }>("/api/auth/invite", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  acceptInvite: (token: string) =>
+    call<Me>("/api/account/accept-invite", { method: "POST", body: JSON.stringify({ token }) }),
   /** Multipart, so no JSON content type. */
   report: async (form: FormData): Promise<{ number: number; url: string }> => {
     const res = await fetch("/api/reports", { method: "POST", credentials: "same-origin", body: form });

@@ -1,6 +1,6 @@
 import { api, type Me } from "../../profile/api.js";
 import type { Account } from "../../profile/roster.js";
-import { openAdmin, roleBadge } from "../AccountDialogs.js";
+import { roleBadge } from "../AccountDialogs.js";
 import { icon } from "../icons.js";
 import { esc, note } from "../modal.js";
 import { score } from "./common.js";
@@ -116,7 +116,12 @@ export function accountPageHtml(account: Account, open: Open): string {
 export function bindAccountPage(
   root: HTMLElement,
   account: Account,
-  h: { rerender: (open: Open, msg?: [string, "ok" | "bad"]) => void; back: () => void; signedOut: () => void },
+  h: {
+    rerender: (open: Open, msg?: [string, "ok" | "bad"]) => void;
+    back: () => void;
+    signedOut: () => void;
+    admin: () => void;
+  },
 ): void {
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel);
   const status = $<HTMLElement>("#ap-note") as HTMLElement;
@@ -165,7 +170,7 @@ export function bindAccountPage(
     );
   });
   $("#ap-back")?.addEventListener("click", h.back);
-  $("#ap-admin")?.addEventListener("click", () => openAdmin(account));
+  $("#ap-admin")?.addEventListener("click", h.admin);
   $("#ap-out")?.addEventListener("click", async () => {
     await account.logout();
     h.signedOut();

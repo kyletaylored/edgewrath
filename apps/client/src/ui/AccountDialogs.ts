@@ -1,4 +1,4 @@
-import { type AccountSummary, api, type Role } from "../profile/api.js";
+import { api, type Role } from "../profile/api.js";
 import type { Account } from "../profile/roster.js";
 import { esc, note, openModal } from "./modal.js";
 
@@ -16,6 +16,7 @@ export function roleBadge(role: Role): string {
 /** Messages for ?login=failed&reason=… after a Google or Discord redirect. */
 export function loginFailure(reason: string | null): string {
   if (reason === "google-linked") return "That Google account is already linked to a different EdgeWrath account.";
+  if (reason === "suspended") return "That account is suspended. Ask an admin if you think that's a mistake.";
   return "Sign-in didn't finish. Try again.";
 }
 
@@ -182,81 +183,84 @@ export function openResetPassword(account: Account, token: string, done: (ok: bo
   m.el.querySelector<HTMLInputElement>("#np-1")?.focus();
 }
 
-/** Admin page: find accounts, change roles, reset passwords. Guests aren't listed. */
-export function openAdmin(account: Account): void {
-  const m = openModal({ title: "Admin: accounts and roles", icon: "userCog", wide: true });
-  m.body.innerHTML = `
-    <p class="dim">Devs and admins are labelled on the reports they send, so their reports stand apart from players'. Only admins can open this page.</p>
-    <input id="ad-q" type="search" placeholder="Search by name, username or account id" />
-    <p id="ad-note" class="modal-note" hidden></p>
-    <div id="ad-list"></div>`;
-  m.foot.innerHTML = `<button type="button" class="btn primary" id="ad-close">Close</button>`;
-  m.el.querySelector("#ad-close")?.addEventListener("click", () => m.close());
-  const list = m.el.querySelector<HTMLElement>("#ad-list") as HTMLElement;
-  const status = m.el.querySelector<HTMLElement>("#ad-note") as HTMLElement;
-  const q = m.el.querySelector<HTMLInputElement>("#ad-q") as HTMLInputElement;
-  const selfId = account.me?.account.id;
-
-  const row = (a: AccountSummary) => `<tr data-id="${esc(a.id)}">
-      <td><b>${esc(a.name)}</b><br><small class="dim mono">${esc(a.id)}</small></td>
-      <td>${a.username ? esc(a.username) : '<span class="dim">none</span>'}</td>
-      <td>${[a.username ? "password" : "", a.google ? "Google" : "", a.kind === "discord" ? "Discord" : "", a.kind === "dev" ? "dev login" : ""].filter(Boolean).join(", ") || esc(a.kind)}</td>
-      <td><select aria-label="Role for ${esc(a.name)}">${(["player", "dev", "admin"] as Role[])
-        .map((r) => `<option value="${r}" ${r === a.role ? "selected" : ""}>${ROLE_TEXT[r]}</option>`)
-        .join("")}</select></td>
-      <td>${a.username ? `<button type="button" class="btn" data-reset>Reset password</button>` : ""}</td>
-    </tr>`;
-
-  const load = async () => {
-    try {
-      const { accounts } = await api.adminAccounts(q.value);
-      list.innerHTML = accounts.length
-        ? `<table class="accounts"><thead><tr><th>Account</th><th>Username</th><th>Sign-in</th><th>Role</th><th></th></tr></thead><tbody>${accounts.map(row).join("")}</tbody></table>`
-        : `<p class="dim">No accounts match.</p>`;
-    } catch (err) {
-      note(status, (err as Error).message, "bad");
-    }
-  };
-  list.addEventListener("change", async (e) => {
-    const sel = e.target as HTMLSelectElement;
-    const id = sel.closest<HTMLElement>("tr")?.dataset.id;
-    if (!id) return;
-    try {
-      await api.adminSetRole(id, sel.value as Role);
-      note(
-        status,
-        `Role changed to ${ROLE_TEXT[sel.value as Role]}.${id === selfId ? " Reopen the game menu to see it." : ""}`,
-        "ok",
-      );
-    } catch (err) {
-      note(status, (err as Error).message, "bad");
-      void load();
-    }
-  });
-  list.addEventListener("click", async (e) => {
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-reset]");
-    const id = btn?.closest<HTMLElement>("tr")?.dataset.id;
-    if (!btn || !id) return;
-    if (!btn.dataset.armed) {
-      btn.dataset.armed = "1";
-      btn.textContent = "Sure? Signs them out";
+/**
+ * From an invite link (`/#invite=<token>`): create an account (username and password, or Google), sign in to an
+ * existing one, or accept on the account already signed in. The invite's role and email go onto that account.
+ */
+export function openInvite(
+  account: Account,
+  token: string,
+  info: { email: string; role: Role; invitedBy: string | null },
+  done: (message: string) => void,
+): void {
+  const as = info.role === "player" ? "" : ` as ${info.role === "admin" ? "an admin" : "a dev"}`;
+  const welcome = `Welcome to EdgeWrath${as}.`;
+  const signedIn = account.me && account.me.account.kind !== "guest";
+  let mode: "create" | "in" | "accept" = signedIn ? "accept" : "create";
+  const m = openModal({ title: "You're invited", icon: "user" });
+  const render = () => {
+    const intro = `<p>${info.invitedBy ? `${esc(info.invitedBy)} invited` : "You've been invited:"} <b>${esc(info.email)}</b> to join${as}. ${
+      mode === "accept" ? "" : "Signing up here confirms that email on your account."
+    }</p>`;
+    if (mode === "accept") {
+      m.body.innerHTML = `${intro}
+        <p>You're signed in as <b>${esc(account.me?.account.name ?? "")}</b>. Accept the invite on this account?</p>
+        <div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" id="iv-accept">Accept on this account</button><button type="button" class="btn" id="iv-other">Use a different account</button></div>
+        <p id="iv-note" class="modal-note" hidden></p>`;
+      const status = m.el.querySelector<HTMLElement>("#iv-note") as HTMLElement;
+      m.el.querySelector("#iv-accept")?.addEventListener("click", async () => {
+        try {
+          account.set(await api.acceptInvite(token));
+          m.close();
+          done(welcome);
+        } catch (e) {
+          note(status, (e as Error).message, "bad");
+        }
+      });
+      m.el.querySelector("#iv-other")?.addEventListener("click", async () => {
+        await account.logout();
+        mode = "create";
+        render();
+      });
       return;
     }
-    try {
-      const { password } = await api.adminResetPassword(id);
-      status.hidden = false;
-      status.className = "modal-note ok";
-      status.innerHTML = `Temporary password: <span class="mono">${esc(password)}</span>. Send it to them privately; it's shown only once. They can change it from their account.`;
-      btn.remove();
-    } catch (err) {
-      note(status, (err as Error).message, "bad");
-    }
-  });
-  let timer = 0;
-  q.addEventListener("input", () => {
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => void load(), 250);
-  });
-  void load();
-  q.focus();
+    const create = mode === "create";
+    m.body.innerHTML = `${intro}
+      <div class="segmented" role="group" aria-label="Create an account or sign in">
+        <button type="button" data-mode="create" aria-pressed="${create}">Create account</button>
+        <button type="button" data-mode="in" aria-pressed="${!create}">I have an account</button>
+      </div>
+      <form id="iv-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
+        <label class="field">${create ? "Username" : "Username or email"}<input id="iv-user" type="text" autocomplete="username" maxlength="${create ? 20 : 254}" spellcheck="false" /></label>
+        <label class="field">Password<input id="iv-pass" type="password" autocomplete="${create ? "new-password" : "current-password"}" maxlength="128" /></label>
+        ${create ? `<p class="help" style="margin:0">Your username is your name in the game. 3 to 20 letters, numbers, - or _; at least 8 characters for the password.</p>` : ""}
+        <button type="submit" class="btn primary" id="iv-go">${create ? "Create account and accept" : "Sign in and accept"}</button>
+      </form>
+      ${account.config.google ? `<p class="section-title">Or</p><button type="button" class="btn" id="iv-google">Continue with Google</button>` : ""}
+      <p id="iv-note" class="modal-note" hidden></p>`;
+    for (const b of m.el.querySelectorAll<HTMLButtonElement>("[data-mode]"))
+      b.addEventListener("click", () => {
+        mode = b.dataset.mode as typeof mode;
+        render();
+      });
+    m.el.querySelector("#iv-google")?.addEventListener("click", () => {
+      location.href = `/api/auth/google?invite=${encodeURIComponent(token)}`;
+    });
+    const status = m.el.querySelector<HTMLElement>("#iv-note") as HTMLElement;
+    m.el.querySelector<HTMLFormElement>("#iv-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const user = m.el.querySelector<HTMLInputElement>("#iv-user")?.value.trim() ?? "";
+      const pass = m.el.querySelector<HTMLInputElement>("#iv-pass")?.value ?? "";
+      try {
+        if (create) await account.register(user, pass, token);
+        else await account.login(user, pass, token);
+        m.close();
+        done(welcome);
+      } catch (err) {
+        note(status, (err as Error).message, "bad");
+      }
+    });
+    m.el.querySelector<HTMLInputElement>("#iv-user")?.focus();
+  };
+  render();
 }

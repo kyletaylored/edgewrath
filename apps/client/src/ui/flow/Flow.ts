@@ -43,6 +43,7 @@ import { icon } from "../icons.js";
 import { note } from "../modal.js";
 import { FocusNav } from "../nav.js";
 import { accountPageHtml, bindAccountPage } from "./accountPage.js";
+import { adminPageHtml, bindAdminPage } from "./adminPage.js";
 import {
   ARMOR_ICON,
   armorCardHtml,
@@ -368,11 +369,24 @@ export class Flow {
       rerender: (o, m) => this.accountPage(o, m),
       back: () => this.mainMenu(),
       signedOut: () => this.mainMenu("Signed out."),
+      admin: () => this.adminPage(),
     });
     if (msg) {
       const el = this.root.querySelector<HTMLElement>("#ap-note");
       if (el) note(el, msg[0], msg[1]);
     }
+  }
+
+  // ------------------------------------------------------------ admin page
+
+  adminPage(): void {
+    const account = this.deps.account;
+    if (account.me?.account.role !== "admin") {
+      this.mainMenu();
+      return;
+    }
+    this.mount("admin panel-left", adminPageHtml());
+    bindAdminPage(this.root, account, () => this.accountPage());
   }
 
   // ------------------------------------------------------------ splash

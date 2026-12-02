@@ -62,7 +62,7 @@
 }
 
 /* The body's gap spaces paragraphs; default margins would double it. */
-:is(.modal, .flow.account) p {
+:is(.modal, .flow.account, .flow.admin) p {
   margin: 0;
 }
 .modal-body {
@@ -84,18 +84,18 @@
   display: none;
 }
 
-:is(.modal, .flow.account) label.field {
+:is(.modal, .flow.account, .flow.admin) label.field {
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-weight: 600;
 }
-:is(.modal, .flow.account) input[type="text"],
-:is(.modal, .flow.account) input[type="password"],
-:is(.modal, .flow.account) input[type="email"],
-:is(.modal, .flow.account) input[type="search"],
-:is(.modal, .flow.account) textarea,
-:is(.modal, .flow.account) select {
+:is(.modal, .flow.account, .flow.admin) input[type="text"],
+:is(.modal, .flow.account, .flow.admin) input[type="password"],
+:is(.modal, .flow.account, .flow.admin) input[type="email"],
+:is(.modal, .flow.account, .flow.admin) input[type="search"],
+:is(.modal, .flow.account, .flow.admin) textarea,
+:is(.modal, .flow.account, .flow.admin) select {
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
@@ -105,18 +105,18 @@
   color: var(--ink);
   font: 400 14px / 1.4 var(--font-ui);
 }
-:is(.modal, .flow.account) textarea {
+:is(.modal, .flow.account, .flow.admin) textarea {
   min-height: 130px;
   resize: vertical;
 }
-:is(.modal, .flow.account) input:focus,
-:is(.modal, .flow.account) textarea:focus,
-:is(.modal, .flow.account) select:focus {
+:is(.modal, .flow.account, .flow.admin) input:focus,
+:is(.modal, .flow.account, .flow.admin) textarea:focus,
+:is(.modal, .flow.account, .flow.admin) select:focus {
   outline: none;
   border-color: var(--accent-line);
 }
 
-:is(.modal, .flow.account) button.btn {
+:is(.modal, .flow.account, .flow.admin) button.btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -128,28 +128,28 @@
   font: 600 13px / 1.2 var(--font-ui);
   cursor: pointer;
 }
-:is(.modal, .flow.account) button.btn:hover:not(:disabled),
-:is(.modal, .flow.account) button.btn:focus-visible {
+:is(.modal, .flow.account, .flow.admin) button.btn:hover:not(:disabled),
+:is(.modal, .flow.account, .flow.admin) button.btn:focus-visible {
   background: var(--bg-3);
 }
-:is(.modal, .flow.account) button.btn.primary {
+:is(.modal, .flow.account, .flow.admin) button.btn.primary {
   border-color: var(--accent);
   background: var(--accent);
 }
-:is(.modal, .flow.account) button.btn.primary:hover:not(:disabled) {
+:is(.modal, .flow.account, .flow.admin) button.btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-:is(.modal, .flow.account) button.btn:disabled {
+:is(.modal, .flow.account, .flow.admin) button.btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
-:is(.modal, .flow.account) button.btn .ico {
+:is(.modal, .flow.account, .flow.admin) button.btn .ico {
   width: 14px;
   height: 14px;
 }
 
 /* Segmented control: report type, sign in / create account. */
-:is(.modal, .flow.account) .segmented {
+:is(.modal, .flow.account, .flow.admin) .segmented {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
@@ -157,7 +157,7 @@
   border-radius: 8px;
   overflow: hidden;
 }
-:is(.modal, .flow.account) .segmented button {
+:is(.modal, .flow.account, .flow.admin) .segmented button {
   padding: 7px 10px;
   border: 0;
   background: transparent;
@@ -165,44 +165,44 @@
   font: 600 13px / 1.2 var(--font-ui);
   cursor: pointer;
 }
-:is(.modal, .flow.account) .segmented button + button {
+:is(.modal, .flow.account, .flow.admin) .segmented button + button {
   border-left: 1px solid var(--line-2);
 }
-:is(.modal, .flow.account) .segmented button[aria-pressed="true"] {
+:is(.modal, .flow.account, .flow.admin) .segmented button[aria-pressed="true"] {
   background: var(--bg-3);
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
-:is(.modal, .flow.account) .row {
+:is(.modal, .flow.account, .flow.admin) .row {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-:is(.modal, .flow.account) .row > .grow {
+:is(.modal, .flow.account, .flow.admin) .row > .grow {
   flex: 1;
 }
 
-:is(.modal, .flow.account) .section-title {
+:is(.modal, .flow.account, .flow.admin) .section-title {
   margin: 4px 0 0;
   padding-top: 12px;
   border-top: 1px solid var(--line);
   font: 600 13px / 1.2 var(--font-ui);
 }
-:is(.modal, .flow.account) .check {
+:is(.modal, .flow.account, .flow.admin) .check {
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
 }
-:is(.modal, .flow.account) .check input {
+:is(.modal, .flow.account, .flow.admin) .check input {
   accent-color: var(--accent);
 }
-:is(.modal, .flow.account) .help {
+:is(.modal, .flow.account, .flow.admin) .help {
   margin: -6px 0 0 24px;
   color: var(--ink-3);
   font-size: 12px;
 }
-:is(.modal, .flow.account) .dim {
+:is(.modal, .flow.account, .flow.admin) .dim {
   color: var(--ink-3);
 }
 .modal .shot {
@@ -224,10 +224,10 @@
 .modal-note.bad {
   color: var(--bad-ink);
 }
-:is(.modal, .flow.account) a {
+:is(.modal, .flow.account, .flow.admin) a {
   color: var(--accent-ink);
 }
-:is(.modal, .flow.account) .mono {
+:is(.modal, .flow.account, .flow.admin) .mono {
   font: 400 12px / 1.4 var(--font-mono);
 }
 .badge {
@@ -286,18 +286,18 @@
 }
 
 /* Admin accounts table. */
-.modal table.accounts {
+:is(.modal, .flow.admin) table.accounts {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
 }
-.modal table.accounts td,
-.modal table.accounts th {
+:is(.modal, .flow.admin) table.accounts td,
+:is(.modal, .flow.admin) table.accounts th {
   padding: 6px 8px;
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
-.modal table.accounts select {
+:is(.modal, .flow.admin) table.accounts select {
   width: auto;
   padding: 4px 6px;
 }
@@ -351,7 +351,7 @@
   border-color: rgba(76, 195, 138, 0.5);
   color: var(--good);
 }
-:is(.modal, .flow.account) form.stack {
+:is(.modal, .flow.account, .flow.admin) form.stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -426,4 +426,104 @@
   .flow.account {
     --panel-w: 100vw;
   }
+}
+
+/* ---------- admin page (a menu screen): accounts data table and invites ---------- */
+#menu.flow.admin {
+  --panel-w: min(1120px, 94vw);
+}
+.flow.admin .panel {
+  gap: 12px;
+  font: 400 14px / 1.45 var(--font-ui);
+}
+.flow.admin .segmented {
+  max-width: 320px;
+}
+.flow.admin .ad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.flow.admin .ad-toolbar input {
+  flex: 1 1 260px;
+}
+.flow.admin .ad-toolbar select {
+  width: auto;
+}
+.flow.admin .table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.flow.admin table.data {
+  min-width: 860px;
+}
+.flow.admin table.data thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font: 600 12px / 1.3 var(--font-ui);
+  white-space: nowrap;
+}
+.flow.admin table.data td {
+  vertical-align: middle;
+}
+.flow.admin table.data td.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.flow.admin table.data tbody tr:hover {
+  background: rgba(239, 233, 222, 0.03);
+}
+.flow.admin table.data tr.suspended td {
+  color: var(--ink-3);
+}
+.flow.admin th button.sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.flow.admin th button.sort.on {
+  color: var(--ink);
+}
+.flow.admin .ad-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.flow.admin .ad-pager span {
+  margin-right: auto;
+}
+.flow.admin .ad-pager select {
+  width: auto;
+}
+:is(.modal, .flow.admin) button.btn.danger {
+  border-color: var(--bad);
+  color: var(--bad-ink);
+}
+:is(.modal, .flow.admin) button.btn.danger:hover:not(:disabled) {
+  background: rgba(229, 72, 77, 0.12);
+}
+.badge.bad {
+  border-color: rgba(229, 72, 77, 0.55);
+  color: var(--bad-ink);
+}
+@media (max-width: 720px) {
+  #menu.flow.admin {
+    --panel-w: 100vw;
+  }
+}
+.flow.admin #ad-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+:is(.modal, .flow.account, .flow.admin) button.btn {
+  white-space: nowrap;
 }

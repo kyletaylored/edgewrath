@@ -436,13 +436,13 @@ export class Account {
     this.emit();
   }
 
-  async register(username: string, password: string): Promise<void> {
-    this.me = await api.register(username, password);
+  async register(username: string, password: string, invite?: string): Promise<void> {
+    this.me = await api.register(username, password, invite);
     this.emit();
   }
 
-  async login(username: string, password: string): Promise<void> {
-    this.me = await api.login(username, password);
+  async login(username: string, password: string, invite?: string): Promise<void> {
+    this.me = await api.login(username, password, invite);
     this.emit();
   }
 
