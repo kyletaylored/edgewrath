@@ -10,6 +10,17 @@ export type Role = "player" | "dev" | "admin";
 export const SUSPENDED = "This account is suspended. Ask an admin if you think that's a mistake.";
 export const ROLES: readonly Role[] = ["player", "dev", "admin"];
 
+/**
+ * A role from untrusted input, as the matching constant (never the input itself), so only these three values can
+ * reach the database. `fallback` covers a missing value; anything else is a 400.
+ */
+export function parseRole(raw: unknown, fallback?: Role): Role {
+  if ((raw === undefined || raw === null || raw === "") && fallback) return fallback;
+  const role = ROLES.find((r) => r === raw);
+  if (!role) throw new GameError(400, "Role must be player, dev or admin.");
+  return role;
+}
+
 const PBKDF2_ITERATIONS = 100_000;
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
@@ -301,8 +312,8 @@ export async function listAccounts(db: D1Database, query: string, limit = 50): P
   }));
 }
 
-export async function setRole(db: D1Database, actor: AccountRow, targetId: string, role: unknown): Promise<void> {
-  if (!ROLES.includes(role as Role)) throw new GameError(400, "Role must be player, dev or admin.");
+export async function setRole(db: D1Database, actor: AccountRow, targetId: string, raw: unknown): Promise<void> {
+  const role = parseRole(raw);
   const target = await accountById(db, targetId);
   if (!target || target.kind === "guest") throw new GameError(404, "No such account.");
   if (target.id === actor.id && role !== "admin") {

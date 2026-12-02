@@ -1,4 +1,4 @@
-import { accountById, ROLES, type Role, setUsername } from "./auth.js";
+import { accountById, parseRole, ROLES, type Role, setUsername } from "./auth.js";
 import { parseEmail } from "./email.js";
 import { type AccountRow, GameError, hashToken, newId, randomToken } from "./index.js";
 
@@ -58,9 +58,10 @@ export async function listAccountsPage(
     where.push("(lower(a.display_name) LIKE ? OR a.username LIKE ? OR a.email LIKE ? OR a.id = ?)");
     binds.push(like, like, like, q);
   }
-  if (query.role && ROLES.includes(query.role as Role)) {
+  const role = ROLES.find((r) => r === query.role);
+  if (role) {
     where.push("a.role = ?");
-    binds.push(query.role);
+    binds.push(role);
   }
   switch (query.signIn) {
     case "password":
@@ -203,8 +204,7 @@ export async function createInvite(
   now = Date.now(),
 ): Promise<{ id: string; email: string; role: Role; token: string }> {
   const email = parseEmail(input.email);
-  const role = (input.role ?? "player") as Role;
-  if (!ROLES.includes(role)) throw new GameError(400, "Role must be player, dev or admin.");
+  const role = parseRole(input.role, "player");
   const owner = await db.prepare("SELECT 1 FROM accounts WHERE email = ?").bind(email).first();
   if (owner) throw new GameError(409, "That email already belongs to an account. Change its role instead.");
   const token = randomToken();
