@@ -48,13 +48,10 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 
 ## Workers Builds (Cloudflare CI)
 
-Both Workers are connected to this repo in Workers Builds. These settings live only in the Cloudflare dashboard
-(Wrangler can't hold them), so change them there and keep this table in step:
+Both Workers (`edgewrath-api` and `edgewrath-realtime`) are connected to this repo in Workers Builds. Their build settings (production branch, root directory, build, deploy and Preview commands, watch paths, build variables) aren't read from Wrangler config; they live in Cloudflare and are kept in [cloudflare-builds.json](cloudflare-builds.json). Change them in that file, never in the dashboard, and sync with `scripts/cf-builds.mjs`:
 
-| Worker               | Root directory      | Build command   | Deploy command   | Non-production deploy command |
-| -------------------- | ------------------- | --------------- | ---------------- | ----------------------------- |
-| `edgewrath-api`      | `/workers/api`      | none            | `pnpm cf:deploy` | `pnpm cf:preview`             |
-| `edgewrath-realtime` | `/workers/realtime` | `pnpm cf:build` | `pnpm cf:deploy` | `pnpm cf:preview`             |
+- `node scripts/cf-builds.mjs plan` shows how Cloudflare differs from the file; `apply` makes Cloudflare match it. Both need `CLOUDFLARE_ACCOUNT_ID` and a user-owned `CLOUDFLARE_API_TOKEN` (Workers Builds Configuration Edit, Workers Scripts Read); `apply` also needs `DD_API_KEY` set when a build secret is missing. Ask before running `apply`: it changes what deploys.
+- `node scripts/cf-builds.mjs pull --worker edgewrath-api --worker edgewrath-realtime` prints the live settings in the file's format, for checking drift after a dashboard change.
 
 The `cf:*` scripts in each Worker's `package.json` hold the real commands (client build, `wrangler deploy --env
 production`, `wrangler preview`) and run them through `scripts/cf-ci.mjs`, which reports each build to Datadog CI
@@ -69,9 +66,7 @@ that both migrates and needs the new schema in `edgewrath-realtime` can briefly 
 the old schema if its build finishes first; keep migrations additive (new columns and tables, nothing dropped or
 renamed in the same release that stops using them).
 
-- Watch paths, api: `workers/api/*`, `packages/content/*`, `packages/db/*`, `packages/sim/*`, `package.json`,
-  `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.base.json`. Realtime: `workers/realtime/*`, `apps/client/*`,
-  `packages/*` and the same four root files. A Worker that gains a workspace dependency needs its path added.
+- Watch paths (`pathIncludes` in `cloudflare-builds.json`) are the same for production and Previews: each Worker's folder, the workspace packages it imports, and the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` and `tsconfig.base.json`. A Worker that gains a workspace dependency needs its path added in both places.
 - Pull requests run `wrangler preview` on the top-level Worker, which uses the `previews` block in each
   `wrangler.jsonc` (dev database, bucket and API). Never point `previews` at production resources.
 - A push to `main` deploys to production.
