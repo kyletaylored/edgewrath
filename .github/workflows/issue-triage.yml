@@ -1,4 +1,4 @@
-# Turns each new issue into an agent-ready spec: summary against the field guide (llms-full.txt), a clear title,
+# Nightly, turns every open issue without a triage comment into an agent-ready spec: summary against the field guide (llms-full.txt), a clear title,
 # expected/actual, repro steps, acceptance checks, likely files and a routing brief, as a comment (with the spec as
 # JSON) plus labels. See scripts/triage/triage.ts.
 #
@@ -7,13 +7,15 @@
 #      account with only the "Copilot Requests" permission. Copilot reads the code but gets no shell, writes or network.
 #   2. ANTHROPIC_API_KEY secret    -> Claude Haiku
 #   3. GEMINI_API_KEY secret       -> Gemini
-# Re-run by hand: Actions -> Issue triage -> Run workflow, with issue numbers or "untriaged".
+# Copilot triages the whole night's batch in one prompt (one premium request). Issues a maintainer filed outside the
+# game (Jam, the GitHub form) get `from: dev`. Run by hand: Actions -> Issue triage -> Run workflow.
 # Optional repository variables: DOCS_URL (guide location), TRIAGE_MODEL, TRIAGE_MAX_CREDITS (Copilot cap per issue).
 name: Issue triage
 
 on:
-  issues:
-    types: [opened]
+  schedule:
+    # 08:00 UTC (2 AM US Central), ahead of the daily development run.
+    - cron: "0 8 * * *"
   workflow_dispatch:
     inputs:
       issues:
@@ -26,12 +28,10 @@ permissions:
   issues: write
 
 concurrency:
-  group: triage-${{ github.event.issue.number || 'manual' }}
+  group: issue-triage
 
 jobs:
   triage:
-    # Skip bot-opened issues.
-    if: github.event_name == 'workflow_dispatch' || github.event.issue.user.type != 'Bot'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -58,7 +58,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Inputs go through env, never interpolated into the script, so they can't inject shell commands.
-          ISSUE_NUMBERS: ${{ github.event.issue.number || inputs.issues }}
+          ISSUE_NUMBERS: ${{ inputs.issues || 'untriaged' }}
           DOCS_URL: ${{ vars.DOCS_URL || 'https://edgewrath.kyletaylor.dev/llms-full.txt' }}
           TRIAGE_PROVIDER: ${{ vars.TRIAGE_PROVIDER || 'auto' }}
           TRIAGE_MODEL: ${{ vars.TRIAGE_MODEL || '' }}

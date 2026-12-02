@@ -68,10 +68,11 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 - Workers Builds settings for both Workers live in `cloudflare-builds.json` and sync to Cloudflare with `scripts/cf-builds.mjs` (`plan`, `apply`, `pull`), instead of being kept by hand in the dashboard. Previews now run `pnpm cf:build` / `pnpm cf:preview` like the docs said, so pull request previews apply migrations to the dev database and report to Datadog, and only build when their Worker's paths change.
 - The version stamp and bug button no longer float over the corner of the screen. The version, About and Report a
   problem sit at the foot of the main menu, and the pause menu has Report a problem and About.
-- Issue triage runs on GitHub Copilot (the CLI, Free plan) and turns each report into a spec a coding agent can work
-  from: a clear title, what should happen versus what does, steps to reproduce, "done when" checks, likely files and
-  routing, plus the same spec as JSON. It can re-run on chosen or untriaged issues, updates its own comment instead
-  of adding another, and falls back to Claude or Gemini when Copilot fails. Its workflow runs on a pinned
+- Issue triage runs nightly on GitHub Copilot (the CLI, Free plan) and turns each new report into a spec a coding
+  agent can work from: a clear title, what should happen versus what does, steps to reproduce, "done when" checks,
+  likely files and routing, plus the same spec as JSON. One Copilot request covers the whole night's reports. It can
+  also run by hand on chosen issues, updates its own comment instead of adding another, labels reports a maintainer
+  filed outside the game `from: dev`, and falls back to Claude or Gemini when Copilot fails. Its workflow runs on a pinned
   `ubuntu-26.04` with current checkout and setup-node actions.
 
 ### Fixed

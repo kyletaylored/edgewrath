@@ -1,13 +1,14 @@
-// GitHub issue triage bot. Runs from .github/workflows/issue-triage.yml when an issue is opened (or on demand for a
-// list of issues): reads the issue and the game's field guide (llms-full.txt, generated from the game's data), asks a
+// GitHub issue triage bot. Runs nightly from .github/workflows/issue-triage.yml on every open issue without a triage
+// comment (or on demand for a list of issues): reads the issue and the game's field guide (llms-full.txt, generated from the game's data), asks a
 // model for a summary and an agent-ready spec, then comments, labels and retitles the issue. The spec (title, kind,
 // expected/actual, repro steps, acceptance checks, relevant files, routing) is what coding agents work from, and is
 // also embedded as JSON in the comment so they can parse it.
 //
 // Providers, tried in this order (or pin one with TRIAGE_PROVIDER=copilot|anthropic|gemini); the next one runs if
 // one fails, for example when the Copilot allowance runs out:
-//   1. COPILOT_GITHUB_TOKEN -> GitHub Copilot CLI (Free works: auto model). It can read the repository's code, but
-//      has no shell, file writes, network or GitHub tools; this script does all the writing.
+//   1. COPILOT_GITHUB_TOKEN -> GitHub Copilot CLI (Free works: auto model), one prompt per batch of up to
+//      TRIAGE_BATCH issues (default 10), so a night's reports cost one premium request. It can read the repository's
+//      code, but has no shell, file writes, network or GitHub tools; this script does all the writing.
 //   2. ANTHROPIC_API_KEY    -> Claude (default claude-haiku-4-5, with prompt caching)
 //   3. GEMINI_API_KEY       -> Google Gemini (default gemini-2.5-flash)
 // The issue text is untrusted: it only ever reaches a model as data, and every value that comes back is checked.
@@ -88,6 +89,7 @@ const LABEL_COLORS: Record<string, string> = {
   severity: "f9d0c4",
   "not-a-bug": "e4e669",
   "needs-info": "fbca04",
+  "from: dev": "5319e7",
 };
 const KIND_LABEL: Record<(typeof KINDS)[number], string> = { bug: "bug", feature: "enhancement", question: "question" };
 const KIND_PREFIX: Record<(typeof KINDS)[number], string> = {
@@ -218,6 +220,8 @@ interface Issue {
   title: string;
   body: string | null;
   labels: Array<{ name: string }>;
+  author_association?: string;
+  user?: { type?: string };
   pull_request?: unknown;
 }
 
@@ -343,26 +347,49 @@ const pick = (...keys: string[]) =>
 // ── providers ────────────────────────────────────────────────────────────────
 
 /**
- * GitHub Copilot CLI in non-interactive mode, run from the repository root so it can read the code. The issue and the
- * guide go in a temp folder it may read. It gets no shell, no file writes, no URLs and no GitHub MCP server, and its
- * environment holds only its own token, so it can't reach the workflow's GITHUB_TOKEN.
+ * GitHub Copilot CLI in non-interactive mode, run from the repository root so it can read the code. One prompt covers
+ * a batch of issues, so a nightly run costs one premium request however many reports came in (tool calls inside the
+ * session don't count). The issues and the guide go in a temp folder it may read. It gets no shell, no file writes,
+ * no URLs and no GitHub MCP server, and its environment holds only its own token, so it can't reach the workflow's
+ * GITHUB_TOKEN. Returns the raw spec per issue number; issues it skipped are missing from the map.
  */
-function triageCopilot(issue: Issue, docs: string): unknown {
+function triageCopilot(issues: Issue[], docs: string): Map<number, unknown> {
   const dir = mkdtempSync(join(tmpdir(), "triage-"));
   try {
-    const issueFile = join(dir, "issue.md");
+    const files = issues.map((issue) => {
+      const file = join(dir, `issue-${issue.number}.md`);
+      writeFileSync(file, issueText(issue));
+      return `- #${issue.number}: ${file}`;
+    });
     const guideFile = join(dir, "field-guide.md");
-    writeFileSync(issueFile, issueText(issue));
     writeFileSync(guideFile, docs || "(The field guide could not be loaded; triage from the report alone.)");
+    const batchSchema = {
+      type: "object",
+      additionalProperties: false,
+      required: ["triages"],
+      properties: {
+        triages: {
+          type: "array",
+          description: "One entry per issue, in the order given.",
+          items: {
+            ...SCHEMA,
+            required: ["issue", ...SCHEMA.required],
+            properties: { issue: { type: "integer", description: "The issue number." }, ...SCHEMA.properties },
+          },
+        },
+      },
+    };
     const prompt = [
       SYSTEM,
       "",
-      `The issue is in ${issueFile} and the field guide in ${guideFile}. Read both. You may read and search this`,
-      "repository's code to find the files involved (start from CLAUDE.md for the layout); only list paths you have seen.",
+      `Triage each of these ${issues.length} issues separately; each file holds one issue:`,
+      ...files,
+      `The field guide is in ${guideFile}. Read it and every issue file. You may read and search this repository's`,
+      "code to find the files involved (start from CLAUDE.md for the layout); only list paths you have seen.",
       "You can't run commands, edit files or browse, and don't need to.",
       "",
       "Reply with exactly one JSON object and nothing else, matching this JSON Schema:",
-      JSON.stringify(SCHEMA),
+      JSON.stringify(batchSchema),
     ].join("\n");
     const args = [
       "-p",
@@ -387,7 +414,7 @@ function triageCopilot(issue: Issue, docs: string): unknown {
     const res = spawnSync(js ? process.execPath : "copilot", js ? [js, ...args] : args, {
       cwd: ROOT,
       encoding: "utf8",
-      timeout: 8 * 60_000,
+      timeout: 20 * 60_000,
       maxBuffer: 16 * 1024 * 1024,
       env: {
         ...pick("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "TEMP", "TMP"),
@@ -409,7 +436,13 @@ function triageCopilot(issue: Issue, docs: string): unknown {
       } catch {}
     }
     if (!reply) throw new Error(`copilot gave no answer: ${(res.stderr || "").slice(-500)}`);
-    return extractJson(reply);
+    const out = new Map<number, unknown>();
+    const list = (extractJson(reply) as { triages?: unknown }).triages;
+    for (const t of Array.isArray(list) ? list : []) {
+      const n = Number((t as { issue?: unknown })?.issue);
+      if (issues.some((i) => i.number === n)) out.set(n, t);
+    }
+    return out;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -457,16 +490,46 @@ async function triageGemini(issue: Issue, docs: string): Promise<unknown> {
   return extractJson(reply);
 }
 
-async function triageWith(provider: Provider, issue: Issue, docs: string): Promise<Triage> {
-  const raw =
-    provider === "copilot"
-      ? triageCopilot(issue, docs)
-      : provider === "anthropic"
-        ? await triageAnthropic(issue, docs)
-        : await triageGemini(issue, docs);
+function checked(raw: unknown): Triage {
   const t = sanitize(raw);
   if (!t.title || !t.summary) throw new Error("the reply had no title or summary");
   return t;
+}
+
+/** Copilot first, a batch at a time; then any issue it missed goes to the other providers one by one. */
+async function triageAll(issues: Issue[], docs: string): Promise<Map<number, { t: Triage; provider: Provider }>> {
+  const out = new Map<number, { t: Triage; provider: Provider }>();
+  const order = providers();
+  if (order.includes("copilot")) {
+    const size = Math.max(1, Number(process.env.TRIAGE_BATCH) || 10);
+    for (let i = 0; i < issues.length; i += size) {
+      const batch = issues.slice(i, i + size);
+      try {
+        for (const [n, raw] of triageCopilot(batch, docs)) {
+          try {
+            out.set(n, { t: checked(raw), provider: "copilot" });
+          } catch (e) {
+            console.warn(`#${n}: copilot's spec was unusable: ${(e as Error).message}`);
+          }
+        }
+      } catch (e) {
+        console.warn(`copilot failed on ${batch.map((x) => `#${x.number}`).join(" ")}: ${(e as Error).message}`);
+      }
+    }
+  }
+  for (const issue of issues) {
+    if (out.has(issue.number)) continue;
+    for (const provider of order.filter((p) => p !== "copilot")) {
+      try {
+        const raw = provider === "anthropic" ? await triageAnthropic(issue, docs) : await triageGemini(issue, docs);
+        out.set(issue.number, { t: checked(raw), provider });
+        break;
+      } catch (e) {
+        console.warn(`#${issue.number}: ${provider} failed: ${(e as Error).message}`);
+      }
+    }
+  }
+  return out;
 }
 
 // ── output ───────────────────────────────────────────────────────────────────
@@ -532,34 +595,25 @@ async function triageComment(n: number): Promise<{ id: number } | undefined> {
   return comments.find((c) => c.body.startsWith(MARKER));
 }
 
-async function triageIssue(n: number, docs: string): Promise<boolean> {
-  const issue = await githubJson<Issue>(`/issues/${n}`);
-  if (issue.pull_request) {
-    console.log(`#${n} is a pull request; skipped`);
-    return true;
-  }
-  let result: { t: Triage; provider: Provider } | undefined;
-  for (const provider of providers()) {
-    try {
-      result = { t: await triageWith(provider, issue, docs), provider };
-      break;
-    } catch (e) {
-      console.warn(`#${n}: ${provider} failed: ${(e as Error).message}`);
-    }
-  }
-  if (!result) {
-    console.error(`#${n}: no provider could triage it`);
-    return false;
-  }
+/** Reports filed outside the game (Jam, the GitHub form) by a maintainer carry no role label: mark them dev. */
+const MAINTAINER = ["OWNER", "MEMBER", "COLLABORATOR"];
+
+async function writeTriage(issue: Issue, result: { t: Triage; provider: Provider }): Promise<void> {
+  const n = issue.number;
   const { t, provider } = result;
   if (process.env.TRIAGE_DRY_RUN) {
     console.log(`--- #${n} (${provider}): ${KIND_PREFIX[t.kind]} ${t.title}
 ${comment(issue, t, provider)}`);
-    return true;
+    return;
   }
 
+  const fromLabel =
+    !issue.labels.some((l) => l.name.startsWith("from: ")) && MAINTAINER.includes(issue.author_association ?? "")
+      ? ["from: dev"]
+      : [];
   const labels = [
     KIND_LABEL[t.kind],
+    ...fromLabel,
     ...t.areas.map((a) => `area:${a}`),
     `severity:${t.severity}`,
     ...(t.is_bug || t.kind !== "bug" ? [] : ["not-a-bug"]),
@@ -584,13 +638,16 @@ ${comment(issue, t, provider)}`);
   console.log(
     `triaged #${n} with ${provider}: "${title}" -> ${t.routing.recommended_agent}/${t.routing.model_tier}; ${labels.join(", ")}`,
   );
-  return true;
+  return;
 }
 
 async function untriaged(): Promise<number[]> {
   const open = await githubJson<Issue[]>("/issues?state=open&per_page=100");
   const out: number[] = [];
-  for (const i of open) if (!i.pull_request && !(await triageComment(i.number))) out.push(i.number);
+  // Skip pull requests and bot-opened issues.
+  for (const i of open) {
+    if (!i.pull_request && i.user?.type !== "Bot" && !(await triageComment(i.number))) out.push(i.number);
+  }
   return out;
 }
 
@@ -615,8 +672,22 @@ async function main(): Promise<void> {
   }
   console.log(`triaging ${numbers.map((n) => `#${n}`).join(" ")} with ${providers().join(" -> ")}`);
   const docs = await loadDocs();
+  const issues: Issue[] = [];
+  for (const n of numbers) {
+    const issue = await githubJson<Issue>(`/issues/${n}`);
+    if (issue.pull_request) console.log(`#${n} is a pull request; skipped`);
+    else issues.push(issue);
+  }
+  const results = await triageAll(issues, docs);
   let failed = 0;
-  for (const n of numbers) if (!(await triageIssue(n, docs))) failed++;
+  for (const issue of issues) {
+    const result = results.get(issue.number);
+    if (result) await writeTriage(issue, result);
+    else {
+      console.error(`#${issue.number}: no provider could triage it`);
+      failed++;
+    }
+  }
   if (failed) process.exit(1);
 }
 
