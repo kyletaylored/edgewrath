@@ -31,6 +31,9 @@ export const BLESSING_ICON: Record<string, IconName> = {
 };
 const CONTROLS_SEEN_KEY = "edgewrath.controlsSeen";
 
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   cls?: string,
@@ -116,6 +119,9 @@ export class Hud {
   private resourceRow: HTMLDivElement;
   private pips: HTMLDivElement;
   private foeName: HTMLDivElement;
+  private plateLayer: HTMLDivElement;
+  private foePlate: { name: string; staff: boolean } | null = null;
+  private plateEls = new Map<number, HTMLDivElement>();
   private foeHp: Bar;
   private foeResource: Bar;
   private timer: HTMLDivElement;
@@ -188,6 +194,7 @@ export class Hud {
       this.controlsUntil = 0;
       this.syncControls();
     });
+    this.plateLayer = el("div", "nameplates", root);
     this.reticle = el("div", "reticle", root);
     this.crosshair = el("div", "crosshair", root);
     this.crosshair.hidden = true;
@@ -285,6 +292,41 @@ export class Hud {
   setCrosshair(visible: boolean): void {
     if (this.crosshair.hidden === !visible) return;
     this.crosshair.hidden = !visible;
+  }
+
+  /**
+   * Names over fighters' heads (online opponents). Devs and admins in purple. Screen positions come from Session,
+   * which projects a point above each head; null hides a plate (behind the camera).
+   */
+  setNameplates(plates: { id: number; x: number; y: number; name: string; staff: boolean; sub: string }[]): void {
+    const seen = new Set<number>();
+    for (const p of plates) {
+      seen.add(p.id);
+      let node = this.plateEls.get(p.id);
+      if (!node) {
+        node = el("div", "nameplate", this.plateLayer);
+        this.plateEls.set(p.id, node);
+      }
+      const key = `${p.name}|${p.staff}|${p.sub}`;
+      if (node.dataset.key !== key) {
+        node.dataset.key = key;
+        node.classList.toggle("staff", p.staff);
+        node.replaceChildren();
+        el("b", "", node).textContent = p.name;
+        if (p.sub) el("small", "", node).textContent = p.sub;
+      }
+      node.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+    }
+    for (const [id, node] of this.plateEls) {
+      if (seen.has(id)) continue;
+      node.remove();
+      this.plateEls.delete(id);
+    }
+  }
+
+  /** The opponent's username for the panel at the top (online duels), or null for offline and horde. */
+  setFoePlate(plate: { name: string; staff: boolean } | null): void {
+    this.foePlate = plate;
   }
 
   setReticle(pos: { x: number; y: number } | null): void {
@@ -401,7 +443,13 @@ export class Hud {
 
     this.foeBox.hidden = !foe;
     if (foe) {
-      const nm = `${foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name}${foe.stagger > 0 ? "<small>Staggered</small>" : ""}`;
+      const what = foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name;
+      const staggered = foe.stagger > 0 ? "<small>Staggered</small>" : "";
+      // Online opponents: their username, with their class underneath. Otherwise the class (or enemy) alone.
+      const p = this.foePlate;
+      const nm = p
+        ? `<span class="user${p.staff ? " staff" : ""}">${escapeHtml(p.name)}</span>${staggered}<span class="cls">${what}</span>`
+        : `${what}${staggered}`;
       html(this.foeName, nm);
       this.foeHp.segments(foe.maxHp);
       this.foeHp.set(foe.hp, foe.maxHp, undefined, dt);

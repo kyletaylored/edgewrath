@@ -128,21 +128,41 @@ export async function registerPassword(
 }
 
 /** Add a username and password to an account that has none (for example a Google one). */
+/**
+ * Add a password to an account that has none (for example a Google one). It signs in with the account's username, so
+ * an account without one picks it here too.
+ */
 export async function addPassword(
   db: D1Database,
   account: AccountRow,
-  input: { username: unknown; password: unknown },
+  input: { username?: unknown; password: unknown },
 ): Promise<AccountRow> {
   if (account.password_hash) throw new GameError(409, "This account already has a password.");
-  const name = parseUsername(input.username);
   const hash = await hashPassword(parsePassword(input.password));
-  const taken = await db.prepare("SELECT 1 FROM accounts WHERE username = ?").bind(name.key).first();
-  if (taken) throw new GameError(409, "That username is taken.");
+  if (!account.username) await setUsername(db, account, input.username);
+  await db.prepare("UPDATE accounts SET password_hash = ? WHERE id = ?").bind(hash, account.id).run();
+  return (await accountById(db, account.id)) as AccountRow;
+}
+
+/**
+ * The username is the account's public name: unique (case-insensitively), shown to other players with the case it
+ * was typed in, and usable to sign in once there's a password. Setting it needs no password.
+ */
+export async function setUsername(db: D1Database, account: AccountRow, raw: unknown): Promise<AccountRow> {
+  if (account.kind === "guest") throw new GameError(409, "Create an account to pick a username.");
+  const name = parseUsername(raw);
+  const owner = await db.prepare("SELECT id FROM accounts WHERE username = ?").bind(name.key).first<{ id: string }>();
+  if (owner && owner.id !== account.id) throw new GameError(409, "That username is taken.");
   await db
-    .prepare("UPDATE accounts SET username = ?, password_hash = ? WHERE id = ?")
-    .bind(name.key, hash, account.id)
+    .prepare("UPDATE accounts SET username = ?, display_name = ? WHERE id = ?")
+    .bind(name.key, name.display, account.id)
     .run();
   return (await accountById(db, account.id)) as AccountRow;
+}
+
+/** Signed-in accounts (not guests or dev logins) without a username are asked to pick one. */
+export function needsUsername(account: AccountRow): boolean {
+  return !account.username && account.kind !== "guest" && account.kind !== "dev";
 }
 
 export async function changePassword(db: D1Database, account: AccountRow, current: unknown, next: unknown) {

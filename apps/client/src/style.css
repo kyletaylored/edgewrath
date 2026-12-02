@@ -19,6 +19,8 @@
   --good: #4cc38a;
   --bad: #e5484d;
   --bad-ink: #f0857f;
+  /* Devs and admins (names over heads, role badges). */
+  --staff: #b18cff;
   --font-ui: "Bricolage Grotesque Variable", "Segoe UI", system-ui, sans-serif;
   --font-display: "Fraunces Variable", Georgia, serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, Consolas, monospace;
@@ -273,6 +275,15 @@ kbd {
   margin-left: 8px;
   font: 500 11px var(--font-mono);
   color: var(--bad-ink);
+}
+.hud-foe .name .user.staff {
+  color: var(--staff);
+}
+.hud-foe .name .cls {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font: 400 13px / 1.3 var(--font-ui);
 }
 .hud-foe .meter.hp .track {
   height: 8px;
@@ -1005,4 +1016,36 @@ kbd {
 .blessing-pick .bcard:hover,
 .blessing-pick .bcard:focus-visible {
   border-color: rgba(242, 193, 78, 0.6) !important;
+}
+
+/* ---------- names over heads (online opponents) ---------- */
+.nameplates {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.nameplate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.9),
+    0 0 6px rgba(0, 0, 0, 0.6);
+}
+.nameplate b {
+  color: var(--ink);
+  font: 600 15px / 1.15 var(--font-ui);
+}
+.nameplate small {
+  color: var(--ink-2);
+  font: 400 12px / 1.2 var(--font-ui);
+}
+/* Devs and admins: purple, so players can tell staff in a match. */
+.nameplate.staff b {
+  color: var(--staff);
 }

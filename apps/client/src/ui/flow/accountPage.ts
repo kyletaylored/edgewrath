@@ -62,21 +62,23 @@ function methodPassword(me: Me, open: Open): string {
             <label class="field">New password<input id="ap-new" type="password" autocomplete="new-password" maxlength="128" /></label>
             <div class="row"><button type="submit" class="btn primary">Change password</button><button type="button" class="btn" data-close>Cancel</button></div>
           </form>`
-        : `<p>${a.username ? `Username <b>${esc(a.username)}</b>` : `Sign in with your email${a.email ? ` (<b>${esc(a.email)}</b>)` : ""} and password.`}</p><div class="row"><button type="button" class="btn" data-open="password">Change password</button></div>`;
-    return `<div class="method"><h4>Username and password</h4>${body}</div>`;
+        : `<p>Sign in with your username${a.email ? " or email" : ""} and password.</p><div class="row"><button type="button" class="btn" data-open="password">Change password</button></div>`;
+    return `<div class="method"><h4>Password</h4>${body}</div>`;
   }
   // No password yet: optional when another way in exists (Google, Discord).
   const body =
     open === "password"
       ? `<form id="ap-pw-form" class="stack" novalidate>
-          <label class="field">Username<input id="ap-user" type="text" autocomplete="username" maxlength="20" spellcheck="false" /></label>
+          <input type="text" autocomplete="username" value="${esc(a.username ?? "")}" hidden />
           <label class="field">Password<input id="ap-new" type="password" autocomplete="new-password" maxlength="128" /></label>
-          <p class="help" style="margin:0">3 to 20 letters, numbers, - or _ for the username. At least 8 characters for the password.</p>
+          <p class="help" style="margin:0">At least 8 characters. You'll sign in with your username${a.email ? " or email" : ""} and this password.</p>
           <div class="row"><button type="submit" class="btn primary">Add password</button><button type="button" class="btn" data-close>Cancel</button></div>
         </form>`
-      : `<p class="dim">Optional. You don't need one to sign in with ${a.google ? "Google" : "Discord"}.</p>
-        <div class="row"><button type="button" class="linkish" data-open="password">Also sign in with a username and password</button></div>`;
-  return `<div class="method quiet"><h4>Username and password</h4>${body}</div>`;
+      : a.username
+        ? `<p class="dim">Optional. You don't need one to sign in with ${a.google ? "Google" : "Discord"}.</p>
+        <div class="row"><button type="button" class="linkish" data-open="password">Also sign in with a password</button></div>`
+        : `<p class="dim">Optional. Pick a username first.</p>`;
+  return `<div class="method quiet"><h4>Password</h4>${body}</div>`;
 }
 
 export function accountPageHtml(account: Account, open: Open): string {
@@ -89,13 +91,13 @@ export function accountPageHtml(account: Account, open: Open): string {
     ? `<img src="${esc(a.avatar)}" alt="" />`
     : `<span class="av">${esc(a.name[0] ?? "?")}</span>`;
   const nameBlock =
-    open === "name"
-      ? `<form id="ap-name-form" class="row" novalidate><input id="ap-name" type="text" maxlength="24" value="${esc(a.name)}" aria-label="Display name" /><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-close>Cancel</button></form>`
-      : `<h3>${esc(a.name)} ${roleBadge(a.role)}</h3><p class="dim">${a.username ? `@${esc(a.username)} · ` : ""}Member since ${esc(memberSince(a.createdAt))}</p>`;
+    open === "name" || a.needsUsername
+      ? `<form id="ap-name-form" class="stack" novalidate><label class="field">${a.needsUsername ? "Pick a username" : "Username"}<input id="ap-name" type="text" maxlength="20" spellcheck="false" value="${a.needsUsername ? "" : esc(a.name)}" /></label><p class="help" style="margin:0">3 to 20 letters, numbers, - or _. Unique, and kept the way you type it.</p><div class="row"><button type="submit" class="btn primary">Save</button>${a.needsUsername ? "" : `<button type="button" class="btn" data-close>Cancel</button>`}</div></form>`
+      : `<h3>${esc(a.name)} ${roleBadge(a.role)}</h3><p class="dim">Member since ${esc(memberSince(a.createdAt))}</p>`;
   return `<section class="panel">
     <header class="with-score"><div><h2>Account</h2><p>Your profile, and how you sign in.</p></div>${scoreBox(me.wallet.gold, "Gold")}</header>
-    <div class="ap-profile"><div class="ap-avatar">${avatar}</div><div class="grow">${nameBlock}</div>${open === "name" ? "" : `<button type="button" class="btn" data-open="name">Change name</button>`}</div>
-    <p class="help" style="margin:0">Your name is what other players see.</p>
+    <div class="ap-profile"><div class="ap-avatar">${avatar}</div><div class="grow">${nameBlock}</div>${open === "name" || a.needsUsername ? "" : `<button type="button" class="btn" data-open="name">Change username</button>`}</div>
+    <p class="help" style="margin:0">Your username is your name in the game: other players see it over your head.</p>
     <div class="ap-stats">${scoreBox(`${chars.length} / 5`, "Characters")}${scoreBox(wins, "Wins")}${scoreBox(losses, "Losses")}${me.rating ? scoreBox(Math.round(me.rating.rating), "Rating") : ""}</div>
     <h3 class="section-title">How you sign in</h3>
     ${methodGoogle(me, account.config.google)}
@@ -135,7 +137,7 @@ export function bindAccountPage(
   });
   $<HTMLFormElement>("#ap-name-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
-    void run(() => api.setName(val("#ap-name")), "Name changed.");
+    void run(() => api.setUsername(val("#ap-name").trim()), "Username saved.");
   });
   $<HTMLFormElement>("#ap-email-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -158,12 +160,7 @@ export function bindAccountPage(
     e.preventDefault();
     const has = account.me?.account.hasPassword;
     void run(
-      () =>
-        api.setPassword(
-          has
-            ? { current: val("#ap-cur"), password: val("#ap-new") }
-            : { username: val("#ap-user").trim(), password: val("#ap-new") },
-        ),
+      () => api.setPassword(has ? { current: val("#ap-cur"), password: val("#ap-new") } : { password: val("#ap-new") }),
       has ? "Password changed." : "Password added. You can now sign in with your username too.",
     );
   });

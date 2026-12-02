@@ -1,3 +1,4 @@
+import type { PlayerPlate } from "@edgewrath/protocol";
 import type { Fighter, HordeState, InputFrame, MatchState, Projectile, SimEvent } from "@edgewrath/sim";
 import type { Pose } from "../render/CameraRig.js";
 
@@ -26,6 +27,8 @@ export interface GameMode {
   frame(alpha: number): RenderFrame | null;
   drainEvents(): SimEvent[];
   debugLines?(): string[];
+  /** Online: who's playing each slot (fighter id), for the names over their heads. */
+  plates?(): readonly PlayerPlate[];
   /** Multiplier on the local tick clock (online: keeps the server's input buffer near its target). */
   timeScale?(): number;
   dispose(): void;

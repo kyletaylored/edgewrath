@@ -39,13 +39,13 @@ test("a guest creates an account, keeps its gold, signs out and back in", async 
   await page.fill("#si-pass", "e2e-password");
   await page.fill("#si-pass2", "e2e-password");
   await page.click("#si-go");
-  await expect(page.locator(".acct")).toContainText(`@${user.toLowerCase()}`);
+  await expect(page.locator(".acct")).toContainText(user);
   expect((await page.evaluate(() => fetch("/api/me").then((r) => r.json()))).account.id).toBe(guestId);
 
   // The account page: profile, and the password listed as a way to sign in.
   await page.click("#ac-account");
   await expect(page.locator(".flow.account")).toContainText("How you sign in");
-  await expect(page.locator(".flow.account")).toContainText(`Username ${user.toLowerCase()}`);
+  await expect(page.locator(".flow.account")).toContainText(user);
   await page.click("#ap-back");
 
   await page.click("#ac-out");
@@ -53,7 +53,7 @@ test("a guest creates an account, keeps its gold, signs out and back in", async 
   await page.fill("#si-user", user);
   await page.fill("#si-pass", "e2e-password");
   await page.press("#si-pass", "Enter");
-  await expect(page.locator(".acct")).toContainText(`@${user.toLowerCase()}`);
+  await expect(page.locator(".acct")).toContainText(user);
   expect(errors).toEqual([]);
 });
 

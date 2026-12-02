@@ -351,6 +351,20 @@ export class Session {
     this.viewKeys.length = n;
   }
 
+  /** Online opponents' names over their heads (not your own), from the server's player list. */
+  private nameplates(game: GameMode, frame: RenderFrame) {
+    const out: { id: number; x: number; y: number; name: string; staff: boolean; sub: string }[] = [];
+    for (const p of game.plates?.() ?? []) {
+      const pose = frame.poses[p.slot];
+      if (p.slot === frame.localId || !pose) continue;
+      const at = this.project(pose.x, 2.35, pose.z);
+      if (!at) continue;
+      const sub = p.character ? `${p.character}${p.level ? ` · Lv ${p.level}` : ""}` : "";
+      out.push({ id: p.slot, x: at.x, y: at.y, name: p.name, staff: p.role !== "player", sub });
+    }
+    return out;
+  }
+
   private project(x: number, y: number, z: number): { x: number; y: number } | null {
     const scene = this.world.scene;
     const cam = this.rig.camera;
@@ -451,6 +465,8 @@ export class Session {
           const lockedFighter = me.lockTarget >= 0 ? frame.fighters[me.lockTarget] : undefined;
           const locked = lockedFighter && lockedFighter.hp > 0 ? (frame.poses[me.lockTarget] ?? null) : null;
           this.rig.update(dt, myPose, locked, this.paused ? 0 : snap.lookX, this.paused ? 0 : snap.lookY);
+          const foePlate = !h && foe ? game.plates?.().find((p) => p.slot === foe.id) : undefined;
+          this.hud.setFoePlate(foePlate ? { name: foePlate.name, staff: foePlate.role !== "player" } : null);
           // Loudmouth's flaw: the opponent sees your resource meter.
           this.hud.update(
             dt,
@@ -464,6 +480,7 @@ export class Session {
           // Free aim: the crosshair stays fixed at screen center, where the camera (and so the fighter) aims.
           this.hud.setCrosshair(!locked && me.hp > 0);
         }
+        this.hud.setNameplates(this.nameplates(game, frame));
         // The Bard's backing track plays whenever a Bard is in the fight, locked to the sim's beat.
         const bard = frame.fighters.some((f) => f.loadout.cls === "bard");
         const live = !this.paused && frame.match.phase !== "matchEnd";

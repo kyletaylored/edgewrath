@@ -30,6 +30,7 @@ import {
   listStash,
   loadoutGearScore,
   loginPassword,
+  needsUsername,
   parseLoadout,
   parseSkills,
   pendingEmail,
@@ -46,8 +47,8 @@ import {
   type StashRow,
   saveSkills,
   sell,
-  setDisplayName,
   setRole,
+  setUsername,
   shopToday,
   signInWithGoogle,
   startEmailVerify,
@@ -146,6 +147,7 @@ async function me(env: Env, account: AccountRow) {
       google: !!account.google_sub,
       email: account.email ?? null,
       pendingEmail: await pendingEmail(env.DB, account.id),
+      needsUsername: needsUsername(account),
       createdAt: account.created_at,
     },
     wallet,
@@ -437,9 +439,8 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
   }
 
-  if (path === "/api/account/name" && method === "PUT") {
-    await setDisplayName(env.DB, account, (await body(req)).name);
-    return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
+  if (path === "/api/account/username" && method === "PUT") {
+    return json(await me(env, await setUsername(env.DB, account, (await body(req)).username)));
   }
 
   if (path === "/api/reports" && method === "POST") {

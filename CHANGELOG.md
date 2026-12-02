@@ -13,6 +13,10 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Added
 
+- Names over heads in online matches: each opponent's username floats above their fighter, with their character
+  and level underneath. Devs and admins show in purple. The server sets names and roles from accounts, so the
+  colour can't be faked.
+- The opponent panel at the top of the screen shows their username, with their class underneath (online duels).
 - An Account page in the menus: your name (which you can change), role, member since, characters, wins, losses and
   rating, and how you sign in. Google accounts aren't asked for a password: one is an optional extra.
 - Email: add an address from the Account page and confirm it from the link we send. A confirmed email can be used
@@ -48,6 +52,9 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Changed
 
+- Your username is now your one public name: unique, kept the way you type it, and shown to other players. It no
+  longer needs a password, so Google and Discord accounts pick one (the game asks once) and can add a password
+  later if they like. The separate display name is gone.
 - The account popup is replaced by the Account page.
 - Workers Builds settings for both Workers live in `cloudflare-builds.json` and sync to Cloudflare with `scripts/cf-builds.mjs` (`plan`, `apply`, `pull`), instead of being kept by hand in the dashboard. Previews now run `pnpm cf:build` / `pnpm cf:preview` like the docs said, so pull request previews apply migrations to the dev database and report to Datadog, and only build when their Worker's paths change.
 - The version stamp and bug button no longer float over the corner of the screen. The version, About and Report a
