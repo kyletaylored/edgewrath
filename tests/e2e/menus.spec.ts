@@ -141,6 +141,7 @@ test("report from admin and non-main menus keeps the screen open and captures th
   await page.click("#ap-admin");
   await expect(page.locator(".flow.admin")).toBeVisible();
   await expect(page.locator("table.accounts")).toContainText("acc_plr9");
+  await expect(page.locator(".flow.admin [data-redact]")).toHaveCount(2);
 
   await page.click(".flow.admin [data-report]");
   await expect(page.locator(".modal")).toContainText("Report a problem");
