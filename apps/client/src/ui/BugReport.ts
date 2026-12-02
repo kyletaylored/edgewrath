@@ -56,7 +56,7 @@ export function bugReportUrl(ctx: BugContext, title = "", kind: Kind = "bug"): s
 export interface ReportDeps {
   account: Account;
   context: () => BugContext;
-  /** PNG of the 3D view, or null when there's nothing to capture. */
+  /** PNG of the current view (3D scene plus visible UI), or null when there's nothing to capture. */
   capture: () => Promise<Blob | null>;
 }
 
@@ -71,8 +71,8 @@ export async function openReport(deps: ReportDeps, kind: Kind = "bug"): Promise<
   // Attachments only travel through the API; the GitHub form can't take them.
   const attachHtml = `
     <p class="section-title">Attach</p>
-    <label class="check"><input id="rp-shot" type="checkbox" ${shot ? "checked" : "disabled"} /> Screenshot of the 3D view</label>
-    <div id="rp-shot-box" class="row" ${shot ? "" : "hidden"}><img id="rp-shot-img" class="shot" alt="Screenshot of the 3D view" /><button id="rp-retake" type="button" class="btn">Retake screenshot</button></div>
+    <label class="check"><input id="rp-shot" type="checkbox" ${shot ? "checked" : "disabled"} /> Screenshot</label>
+    <div id="rp-shot-box" class="row" ${shot ? "" : "hidden"}><img id="rp-shot-img" class="shot" alt="Report screenshot" /><button id="rp-retake" type="button" class="btn">Retake screenshot</button></div>
     <label class="check"><input id="rp-log" type="checkbox" ${log.length ? "checked" : "disabled"} /> Log</label>
     <p class="help">The last ${log.length === 1 ? "line" : `${log.length} lines`} of the game's messages. Web addresses are shown without their query strings.</p>`;
   const m = openModal({ title: "Report a problem", icon: "bug" });

@@ -85,8 +85,8 @@ export function bindAdminPage(root: HTMLElement, account: Account, back: () => v
       return `<th scope="col" aria-sort="${aria}"><button type="button" class="sort${on ? " on" : ""}" data-sort="${c.sort}">${c.label}${on ? (query.dir === "asc" ? " ↑" : " ↓") : ""}</button></th>`;
     };
     const tr = (a: AdminAccount) => `<tr data-id="${esc(a.id)}"${a.suspended ? ' class="suspended"' : ""}>
-      <td><b>${esc(a.name)}</b>${a.id === selfId ? ' <span class="badge">You</span>' : ""}${a.suspended ? ' <span class="badge bad">Suspended</span>' : ""}<br><small class="dim mono">${esc(a.id)}</small></td>
-      <td>${a.email ? esc(a.email) : '<span class="dim">none</span>'}</td>
+      <td><b data-redact>${esc(a.name)}</b>${a.id === selfId ? ' <span class="badge">You</span>' : ""}${a.suspended ? ' <span class="badge bad">Suspended</span>' : ""}<br><small class="dim mono">${esc(a.id)}</small></td>
+      <td>${a.email ? `<span data-redact>${esc(a.email)}</span>` : '<span class="dim">none</span>'}</td>
       <td>${esc(signInText(a))}</td>
       <td>${roleBadge(a.role) || '<span class="dim">Player</span>'}</td>
       <td class="num">${a.characters}</td>
@@ -320,10 +320,10 @@ export function bindAdminPage(root: HTMLElement, account: Account, back: () => v
             ? invites
                 .map(
                   (i) => `<tr data-invite="${esc(i.id)}">
-          <td>${esc(i.email)}</td>
+          <td data-redact>${esc(i.email)}</td>
           <td>${roleBadge(i.role) || '<span class="dim">Player</span>'}</td>
-          <td>${i.status === "accepted" ? `<span class="badge ok">Accepted</span>${i.acceptedBy ? ` <small class="dim">by ${esc(i.acceptedBy)}</small>` : ""}` : i.status === "pending" ? `<span class="badge">Pending</span> <small class="dim">until ${day(i.expiresAt)}</small>` : `<span class="badge bad">${i.status === "expired" ? "Expired" : "Revoked"}</span>`}</td>
-          <td>${i.invitedBy ? esc(i.invitedBy) : '<span class="dim">deleted</span>'}</td>
+          <td>${i.status === "accepted" ? `<span class="badge ok">Accepted</span>${i.acceptedBy ? ` <small class="dim">by <span data-redact>${esc(i.acceptedBy)}</span></small>` : ""}` : i.status === "pending" ? `<span class="badge">Pending</span> <small class="dim">until ${day(i.expiresAt)}</small>` : `<span class="badge bad">${i.status === "expired" ? "Expired" : "Revoked"}</span>`}</td>
+          <td>${i.invitedBy ? `<span data-redact>${esc(i.invitedBy)}</span>` : '<span class="dim">deleted</span>'}</td>
           <td>${day(i.createdAt)}</td>
           <td>${i.status === "pending" || i.status === "expired" ? `<button type="button" class="btn" data-iv="resend" ${emailOn ? "" : "disabled"}>Resend</button>${i.status === "pending" ? ` <button type="button" class="btn" data-iv="revoke">Revoke</button>` : ""}` : ""}</td>
         </tr>`,

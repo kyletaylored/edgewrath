@@ -25,6 +25,7 @@ import { Hud } from "./ui/Hud.js";
 import { installLogCapture } from "./ui/log.js";
 import { Popups } from "./ui/Popups.js";
 import { mountSoundControl } from "./ui/SoundControl.js";
+import { captureComposite } from "./ui/screenshot.js";
 
 installLogCapture();
 
@@ -188,6 +189,10 @@ function bugContext(): BugContext {
         : lastOffline?.training
           ? "Training"
           : "Duel vs AI";
+  const screen =
+    menuRoot.className.split(/\s+/).find((c) => c && c !== "flow" && c !== "panel-left") ||
+    menuRoot.querySelector(".dialog h2")?.textContent?.trim().toLowerCase() ||
+    "menu";
   const details = me
     ? [
         `Class: ${me.loadout.cls}${me.loadout.school ? ` (${me.loadout.school})` : ""}`,
@@ -196,17 +201,17 @@ function bugContext(): BugContext {
         ...(me.loadout.blessings?.length ? [`Blessings: ${me.loadout.blessings.join(", ")}`] : []),
         `Round ${frame?.match.round ?? "?"}, phase ${frame?.match.phase ?? "?"}`,
       ]
-    : [`Screen: ${menuRoot.className.replace("flow", "").trim() || "menu"}`];
+    : [`Screen: ${screen}`];
   return { mode, details, device: input.device };
 }
 
-/** PNG of the 3D view at up to 1280 px wide (the canvas doesn't keep its buffer, so render one for the shot). */
+/** PNG of the current view (3D scene plus visible UI overlays) at up to 1280 px wide. */
 async function captureView(): Promise<Blob | null> {
   const scene = engine.scenes.find((s) => s.activeCamera);
   if (!scene?.activeCamera) return null;
   const width = Math.min(1280, engine.getRenderWidth());
   const dataUrl = await Tools.CreateScreenshotAsync(engine, scene.activeCamera, { width, precision: 1 }, "image/png");
-  return (await fetch(dataUrl)).blob();
+  return captureComposite(dataUrl, [hudRoot, menuRoot]);
 }
 
 function report(): Promise<void> {

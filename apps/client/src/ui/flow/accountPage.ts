@@ -40,10 +40,10 @@ function methodEmail(me: Me, emailOn: boolean, open: Open): string {
     body = `<p class="dim">Email isn't set up on this server yet. Without one, an admin can reset your password.</p>`;
   else if (open === "email") body = form;
   else if (a.email)
-    body = `<p>${esc(a.email)}</p>${a.pendingEmail ? `<p class="dim">Waiting for you to confirm ${esc(a.pendingEmail)}. Check your inbox.</p>` : ""}
+    body = `<p data-redact>${esc(a.email)}</p>${a.pendingEmail ? `<p class="dim">Waiting for you to confirm <span data-redact>${esc(a.pendingEmail)}</span>. Check your inbox.</p>` : ""}
       <div class="row">${emailOn ? `<button type="button" class="btn" data-open="email">Change</button>` : ""}<button type="button" class="btn" id="ap-email-remove">Remove</button></div>`;
   else if (a.pendingEmail)
-    body = `<p>Check your inbox: we sent a link to <b>${esc(a.pendingEmail)}</b>. It works for 24 hours.</p>
+    body = `<p>Check your inbox: we sent a link to <b data-redact>${esc(a.pendingEmail)}</b>. It works for 24 hours.</p>
       <div class="row"><button type="button" class="btn" id="ap-email-resend">Send again</button><button type="button" class="btn" data-open="email">Use a different address</button></div>`;
   else
     body = `<p class="dim">${a.hasPassword ? "Add an email so you can reset your password yourself." : "Add an email so you can reset a password, if you ever add one."} Other players never see it.</p>
@@ -89,11 +89,11 @@ export function accountPageHtml(account: Account, open: Open): string {
   const losses = chars.reduce((n, c) => n + c.losses, 0);
   const avatar = a.avatar
     ? `<img src="${esc(a.avatar)}" alt="" />`
-    : `<span class="av">${esc(a.name[0] ?? "?")}</span>`;
+    : `<span class="av" data-redact>${esc(a.name[0] ?? "?")}</span>`;
   const nameBlock =
     open === "name" || a.needsUsername
       ? `<form id="ap-name-form" class="stack" novalidate><label class="field">${a.needsUsername ? "Pick a username" : "Username"}<input id="ap-name" type="text" maxlength="20" spellcheck="false" value="${a.needsUsername ? "" : esc(a.name)}" /></label><p class="help" style="margin:0">3 to 20 letters, numbers, - or _. Unique, and kept the way you type it.</p><div class="row"><button type="submit" class="btn primary">Save</button>${a.needsUsername ? "" : `<button type="button" class="btn" data-close>Cancel</button>`}</div></form>`
-      : `<h3>${esc(a.name)} ${roleBadge(a.role)}</h3><p class="dim">Member since ${esc(memberSince(a.createdAt))}</p>`;
+      : `<h3><span data-redact>${esc(a.name)}</span> ${roleBadge(a.role)}</h3><p class="dim">Member since ${esc(memberSince(a.createdAt))}</p>`;
   return `<section class="panel">
     <header class="with-score"><div><h2>Account</h2><p>Your profile, and how you sign in.</p></div>${scoreBox(me.wallet.gold, "Gold")}</header>
     <div class="ap-profile"><div class="ap-avatar">${avatar}</div><div class="grow">${nameBlock}</div>${open === "name" || a.needsUsername ? "" : `<button type="button" class="btn" data-open="name">Change username</button>`}</div>

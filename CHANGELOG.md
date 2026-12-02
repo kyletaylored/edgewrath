@@ -61,6 +61,9 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Changed
 
+- Report a problem is now available from every menu screen (including Account and Admin) without leaving the
+  screen, and attached screenshots include the visible menu or HUD over the 3D view while redacting usernames and
+  emails.
 - Your username is now your one public name: unique, kept the way you type it, and shown to other players. It no
   longer needs a password, so Google and Discord accounts pick one (the game asks once) and can add a password
   later if they like. The separate display name is gone.

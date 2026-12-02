@@ -210,6 +210,16 @@ export class Flow {
     this.root.hidden = false;
     this.root.className = `flow ${cls}`;
     this.root.innerHTML = html;
+    if (!cls.startsWith("splash") && !cls.startsWith("main")) {
+      const actions = [...this.root.querySelectorAll<HTMLElement>(".actions")].at(-1);
+      if (actions) {
+        const foot = document.createElement("footer");
+        foot.className = "menu-foot panel-foot";
+        foot.innerHTML = `<button type="button" data-report>${icon("bug")} Report a problem</button>`;
+        actions.appendChild(foot);
+        this.on("[data-report]", "click", () => this.deps.report());
+      }
+    }
     this.nav = new FocusNav(this.deps.input, this.root, opts);
     this.nav.start();
     return this.root;
@@ -291,15 +301,16 @@ export class Flow {
   private accountChip(): string {
     const a = this.deps.account;
     if (a.me) {
+      const guest = a.me.account.kind === "guest";
       const avatar = a.me.account.avatar
         ? `<img src="${esc(a.me.account.avatar)}" alt="" />`
-        : `<span class="av">${esc(a.me.account.name[0] ?? "?")}</span>`;
-      const guest = a.me.account.kind === "guest";
+        : `<span class="av"${guest ? "" : " data-redact"}>${esc(a.me.account.name[0] ?? "?")}</span>`;
       const dev = a.config.devLogin
         ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
         : "";
       const who = "Signed in";
-      return `<div class="acct">${avatar}<div class="who"><b>${esc(a.me.account.name)} ${roleBadge(a.me.account.role)}</b><small>${guest ? "Guest · saved in this browser only" : who}</small></div>${score(a.me.wallet.gold, "Gold")}${
+      const nameHtml = guest ? esc(a.me.account.name) : `<span data-redact>${esc(a.me.account.name)}</span>`;
+      return `<div class="acct">${avatar}<div class="who"><b>${nameHtml} ${roleBadge(a.me.account.role)}</b><small>${guest ? "Guest · saved in this browser only" : who}</small></div>${score(a.me.wallet.gold, "Gold")}${
         guest
           ? `<button id="ac-create" class="mini primary" title="Keeps this guest's characters, gold and gear">Create account</button><button id="ac-signin" class="mini">Sign in</button><button id="ac-forget" class="mini" title="Your guest account lives in this browser's cookie">Forget guest</button>${dev}`
           : `<button id="ac-account" class="mini">Account</button><button id="ac-out" class="mini">Sign out</button>`
@@ -523,7 +534,16 @@ export class Flow {
       "Controls",
       `<table class="controls">${rows.map(([a, k]) => `<tr><td>${a}</td><td><kbd>${k}</kbd></td></tr>`).join("")}</table>
        <span class="hint">Showing ${d === "kbm" ? "mouse & keyboard" : d === "xbox" ? "Xbox" : "PlayStation"} prompts — they follow whatever you touched last.</span>`,
-      [{ label: "Back", action: () => this.mainMenu() }],
+      [
+        { label: "Back", action: () => this.mainMenu() },
+        {
+          label: "Report a problem",
+          action: () => {
+            this.controls();
+            this.deps.report();
+          },
+        },
+      ],
     );
   }
 
@@ -1257,7 +1277,7 @@ export class Flow {
       const base = who ? this.loadoutOf(who) : baseLoadout("barbarian", "light");
       this.character({ ...base, armor: weight, armorTier: 3, armorMythic: "dragonscale" }, 0, "right");
       this.mount(
-        "shop panel-left",
+        "blacksmith shop panel-left",
         `<section class="panel">
           <header class="with-score"><div><h2>${esc(info.name)}</h2><p>${esc(info.title)}</p></div>${score(me.wallet.gold, "Gold")}</header>
           <p class="quip-line">“${esc(quip)}”</p>
