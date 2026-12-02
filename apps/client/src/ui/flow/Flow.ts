@@ -134,9 +134,9 @@ const MODES: { id: ModeId; title: string; tag: string; text: string; bullets: st
 ];
 
 const AI_LEVELS: { id: AiMode; name: string; text: string }[] = [
-  { id: "dummy", name: "Training dummy", text: "Mostly stands there. Blocks out of spite." },
-  { id: "sparring", name: "Sparring partner", text: "Fights back, reacts to telegraphs sometimes." },
-  { id: "brawler", name: "Brawler", text: "Aggressive and rude. Will not let you breathe." },
+  { id: "easy", name: "Easy", text: "Takes its time and leaves openings. Good for warming up." },
+  { id: "sparring", name: "Medium", text: "Fights back, strafes, and reacts to telegraphs." },
+  { id: "brawler", name: "Hard", text: "Aggressive and relentless. Will not let you breathe." },
 ];
 
 const TIPS = [
@@ -1332,7 +1332,7 @@ export class Flow {
 
   // ------------------------------------------------------------ mode wizard
 
-  wizard(profile: CharacterView, step: 1 | 2 | 3 = 1, state?: Partial<WizardState>): void {
+  wizard(profile: CharacterView, step: 1 | 2 | 3 | 4 = 1, state?: Partial<WizardState>): void {
     this.roster.touch(profile.id);
     const st: WizardState = {
       mode: "duel",
@@ -1361,10 +1361,26 @@ export class Flow {
       else if (mode === "room" || mode === "quick")
         this.demo("online", me, { ...foe(), cls: profile.cls }, "brawler", "brawler");
     };
-    const steps = ["Mode", "Setup", "Ready"];
-    const stepper = `<ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}"><b>${i + 1 < step ? icon("check") : i + 1}</b>${s}</li>`).join("")}</ol>`;
-    const go = (next: 1 | 2 | 3, patch: Partial<WizardState> = {}) => this.wizard(profile, next, { ...st, ...patch });
-    const back = () => (step === 1 ? this.mainMenu() : go((step - 1) as 1 | 2));
+    const skipSetup = (id: ModeId) =>
+      (id === "quick" && !signedIn) || (id === "horde" && !this.deps.account.config.devLogin);
+    const stepsFor = (m: ModeId) =>
+      m === "duel" ? ["Mode", "Setup", "Difficulty", "Ready"] : ["Mode", "Setup", "Ready"];
+    const stepperInner = (m: ModeId, cur: number) =>
+      stepsFor(m)
+        .map(
+          (s, i) =>
+            `<li class="${i + 1 === cur ? "on" : i + 1 < cur ? "done" : ""}"><b>${i + 1 < cur ? icon("check") : i + 1}</b>${s}</li>`,
+        )
+        .join("");
+    const stepper = `<ol class="stepper">${stepperInner(st.mode, step)}</ol>`;
+    const go = (next: 1 | 2 | 3 | 4, patch: Partial<WizardState> = {}) =>
+      this.wizard(profile, next, { ...st, ...patch });
+    const back = () => {
+      if (step === 1) this.mainMenu();
+      else if (step === 4) go(3);
+      else if (step === 3 && st.mode !== "duel" && skipSetup(st.mode)) go(1);
+      else go((step - 1) as 1 | 2);
+    };
 
     if (step === 1) {
       this.mount(
@@ -1386,6 +1402,8 @@ export class Flow {
       const show = (id: ModeId) => {
         focused = id;
         const m = MODES.find((x) => x.id === id);
+        const stepList = this.root.querySelector<HTMLElement>(".stepper");
+        if (stepList) stepList.innerHTML = stepperInner(id, 1);
         const d = this.root.querySelector<HTMLElement>(".mode-detail");
         const online = id === "room" || id === "quick";
         if (m && d)
@@ -1400,8 +1418,7 @@ export class Flow {
       };
       const choose = (id: ModeId) => {
         if (id === "horde") this.deps.session.preloadHorde();
-        const skipSetup = (id === "quick" && !signedIn) || (id === "horde" && !this.deps.account.config.devLogin);
-        go(skipSetup ? 3 : 2, { mode: id });
+        go(skipSetup(id) ? 3 : 2, { mode: id });
       };
       this.on(".mode", "focus", (_e, el) => show(el.dataset.mode as ModeId));
       this.on(".mode", "mouseenter", (_e, el) => show(el.dataset.mode as ModeId));
@@ -1439,10 +1456,6 @@ export class Flow {
           body += `<h4>Opponent armor</h4><div class="chip-row">${ARMOR_CHOICES.map(
             (a) =>
               `<button class="chip ${a === st.foeArmor ? "selected" : ""}" data-armor="${a}">${ARMOR_ICON[a]}<span>${a}</span></button>`,
-          ).join("")}</div>
-          <h4>Difficulty</h4><div class="diff-row">${AI_LEVELS.map(
-            (l) =>
-              `<button class="diff ${l.id === st.ai ? "selected" : ""}" data-ai="${l.id}"><b>${l.name}</b><small>${l.text}</small></button>`,
           ).join("")}</div>`;
         }
       } else if (st.mode === "quick") {
@@ -1473,8 +1486,6 @@ export class Flow {
           b.classList.toggle("selected", b.dataset.opp === st.opponent);
         for (const b of this.root.querySelectorAll<HTMLElement>(".chip"))
           b.classList.toggle("selected", b.dataset.armor === st.foeArmor);
-        for (const b of this.root.querySelectorAll<HTMLElement>(".diff"))
-          b.classList.toggle("selected", b.dataset.ai === st.ai);
         preview(st.mode);
       };
       this.on(".opp", "click", (_e, el) => {
@@ -1484,10 +1495,6 @@ export class Flow {
       });
       this.on(".chip", "click", (_e, el) => {
         st.foeArmor = el.dataset.armor as ArmorChoice;
-        sync();
-      });
-      this.on(".diff", "click", (_e, el) => {
-        st.ai = el.dataset.ai as AiMode;
         sync();
       });
       this.on(".diff.q", "click", (_e, el) => {
@@ -1518,7 +1525,40 @@ export class Flow {
       return;
     }
 
-    // Step 3: summary.
+    if (step === 3 && st.mode === "duel") {
+      preview(st.mode);
+      const body = `<h4>Difficulty</h4><div class="diff-row">${AI_LEVELS.map(
+        (l) =>
+          `<button class="diff ${l.id === st.ai ? "selected" : ""}" data-ai="${l.id}" aria-pressed="${l.id === st.ai}"><b>${l.name}</b><small>${l.text}</small></button>`,
+      ).join("")}</div>`;
+      this.mount(
+        "wizard",
+        `<section class="panel wizard-panel">
+          <header>${stepper}<h2>${MODES.find((m) => m.id === st.mode)?.title ?? ""}</h2><p>Difficulty</p></header>
+          <div class="setup">${body}</div>
+          <div class="actions"><button id="wz-back">Back</button><button id="wz-next" class="primary">Next</button></div>
+        </section>`,
+        { onBack: back },
+      );
+      const sync = () => {
+        for (const b of this.root.querySelectorAll<HTMLElement>(".diff")) {
+          const on = b.dataset.ai === st.ai;
+          b.classList.toggle("selected", on);
+          b.setAttribute("aria-pressed", String(on));
+        }
+        preview(st.mode);
+      };
+      this.on(".diff", "click", (_e, el) => {
+        st.ai = el.dataset.ai as AiMode;
+        sync();
+      });
+      this.on("#wz-back", "click", back);
+      this.on("#wz-next", "click", () => go(4));
+      this.nav?.focusFirst(".diff.selected, #wz-next");
+      return;
+    }
+
+    // Final step: summary (step 4 for Duel the AI, step 3 for other modes).
     preview(st.mode);
     const set1 = me.sets[0] ?? [null, null];
     const item = (id: ItemId | null) =>

@@ -13,6 +13,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Added
 
+- Dedicated Difficulty step (`Easy`, `Medium`, `Hard`) in Duel the AI match setup, shown in the top-left setup
+  stepper and applied to the AI opponent.
 - Admin page (Account → Admin) with an accounts table: search by name, username, email or id; filter by role,
   sign-in and status; sort by name, role, characters, last seen or joined; pages of 10 to 100. Manage an account
   to change its role or username, email a password-reset link or set a temporary password, sign it out
