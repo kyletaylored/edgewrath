@@ -49,6 +49,10 @@ export class LocalGame implements GameMode {
     return this.state;
   }
 
+  get aiMode(): AiMode {
+    return this.ai.mode;
+  }
+
   tick(input: InputFrame): void {
     const aiIn = aiInput(this.ai, this.state, 1, TICK_DT);
     const mine = this.playerAi ? aiInput(this.playerAi, this.state, 0, TICK_DT) : input;

@@ -209,4 +209,27 @@ describe("determinism with new classes", () => {
     };
     expect(go()).toBe(go());
   });
+
+  it("easy AI fights deterministically and swings less aggressively than brawler", () => {
+    const countSwings = (mode: "easy" | "brawler") => {
+      const ai = createAi(17, mode);
+      let s = createSim(23, [loadout("barbarian"), loadout("barbarian")]);
+      let swings = 0;
+      let wasActing = false;
+      for (let i = 0; i < 900; i++) {
+        const f1 = aiInput(ai, s, 1, DT);
+        s = step(s, [{ seq: i + 1, mx: 0, my: 0, yaw: 0, buttons: 0, swap: 0 }, f1], DT);
+        const acting = !!s.fighters[1]?.action;
+        if (acting && !wasActing) swings++;
+        wasActing = acting;
+      }
+      return { swings, hash: hashState(s) };
+    };
+    const easyA = countSwings("easy");
+    const easyB = countSwings("easy");
+    const hard = countSwings("brawler");
+    expect(easyA.hash).toBe(easyB.hash);
+    expect(easyA.swings).toBeGreaterThan(0);
+    expect(easyA.swings).toBeLessThan(hard.swings);
+  });
 });

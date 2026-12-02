@@ -6,7 +6,7 @@ import { rand } from "./rng.js";
 import { nearestFoe } from "./step.js";
 import type { Fighter, Hand, SimState } from "./types.js";
 
-export type AiMode = "dummy" | "sparring" | "brawler";
+export type AiMode = "dummy" | "easy" | "sparring" | "brawler";
 
 /** AI controller state. Lives outside SimState: it only produces inputs, so the sim stays deterministic. */
 export interface AiState {
@@ -99,7 +99,7 @@ export function aiInput(ai: AiState, state: SimState, me: number, dt: number): I
 
   const dist = Math.hypot(foe.x - f.x, foe.z - f.z);
   const pref = preferredRange(f);
-  const aggression = ai.mode === "brawler" ? 0.85 : 0.55;
+  const aggression = ai.mode === "easy" ? 0.3 : ai.mode === "brawler" ? 0.85 : 0.55;
 
   // Movement: close distance or kite to preferred range, with some strafing.
   if (dist > pref.range) out.my = 127;
@@ -115,7 +115,7 @@ export function aiInput(ai: AiState, state: SimState, me: number, dt: number): I
 
   ai.think -= dt;
   const foeWindingUp = foe.action && foe.action.t < foe.action.windup;
-  if (foeWindingUp && dist < 4 && rand(ai) < (ai.mode === "brawler" ? 0.08 : 0.15)) {
+  if (foeWindingUp && dist < 4 && rand(ai) < (ai.mode === "easy" ? 0.05 : ai.mode === "brawler" ? 0.08 : 0.15)) {
     // React to telegraphs.
     if (rand(ai) < 0.5) {
       ai.holdButton = BTN.BLOCK;
@@ -129,7 +129,7 @@ export function aiInput(ai: AiState, state: SimState, me: number, dt: number): I
   }
 
   if (ai.think > 0) return out;
-  ai.think = 0.35 + rand(ai) * 0.6;
+  ai.think = ai.mode === "easy" ? 0.75 + rand(ai) * 0.8 : 0.35 + rand(ai) * 0.6;
   if (rand(ai) < 0.2) ai.strafe = -ai.strafe;
 
   // Class abilities. Tap = press for one tick; hold = keep the button down past the hold threshold.
