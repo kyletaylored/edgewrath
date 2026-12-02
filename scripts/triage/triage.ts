@@ -221,7 +221,20 @@ interface Issue {
   pull_request?: unknown;
 }
 
+/** Retries network errors: a Copilot run takes long enough for GitHub to close the idle keep-alive connection. */
 async function github(path: string, init: RequestInit = {}): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await githubOnce(path, init);
+    } catch (e) {
+      if (attempt >= 4) throw e;
+      console.warn(`GitHub ${init.method ?? "GET"} ${path}: ${(e as Error).message}; retrying`);
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
+  }
+}
+
+function githubOnce(path: string, init: RequestInit): Promise<Response> {
   return fetch(`https://api.github.com/repos/${REPO}${path}`, {
     ...init,
     headers: {
