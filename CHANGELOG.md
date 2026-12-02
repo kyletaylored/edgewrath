@@ -75,6 +75,11 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
   filed outside the game `from: dev`, and falls back to Claude or Gemini when Copilot fails. Its workflow runs on a pinned
   `ubuntu-26.04` with current checkout and setup-node actions.
 
+- A daily development agent (`docs/agents/daily-dev.md`, `/daily-dev` in Claude Code) turns up to five triaged
+  developer and admin reports a day into checked, merged pull requests, cuts one release, tells each reporter what
+  shipped and keeps a pinned daily log. Issue triage now also spots duplicates and reports to fix together.
+  `main` only takes pull requests that pass `ci-ok`, and `scripts/release.mjs` can release through a pull request
+  (`--no-tag`, then `--tag` after the merge).
 - CI runs on a pinned `ubuntu-26.04` and Node 26 with the current checkout, setup-node, pnpm and cache actions. It
   cancels superseded pull request runs, caches Playwright's browser, skips the test job for changes to docs alone,
   and ends in a single `ci-ok` check that branch rules can require.

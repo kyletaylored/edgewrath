@@ -41,10 +41,23 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 ## Releases
 
 - Record every change in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog) under **Unreleased** as you make it.
-- `pnpm release <patch|minor>` cuts a version, commits and tags it. `pnpm deploy:production` only deploys a clean,
-  tagged release; `pnpm deploy:dev` deploys any commit.
-- Commit straight to `main` during main development (no feature branches yet).
-- Ask before deploying to production or pushing to GitHub.
+- `main` takes only pull requests: a ruleset requires the `ci-ok` check (`.github/workflows/ci.yml`), squash merges
+  and no force-pushes, with no bypass. Work on a branch and open a PR; merging it deploys production (Workers Builds).
+- Releases go through a PR too: `node scripts/release.mjs <patch|minor> --no-tag` on a branch, merge it, then on
+  `main` run `node scripts/release.mjs --tag` and `git push origin vX.Y.Z`. (`pnpm release` without `--no-tag` tags
+  locally, which only works where you can push to `main`.) `pnpm deploy:dev` deploys any commit to dev.
+- Ask before deploying to production or pushing to GitHub. The exception is the daily development agent below, which
+  merges and releases on its own within `docs/agents/daily-dev.md`.
+
+## Daily development agent
+
+A scheduled agent (Claude Code `/daily-dev`, or any agent told to follow `docs/agents/daily-dev.md`) runs after the
+nightly triage. It takes up to 5 triaged `from: dev` / `from: admin` issues, opens one PR each (or per group the
+triage marked `ship_with`), merges them when `ci-ok`, the Cloudflare Previews and its own review pass, cuts one
+release, comments on the shipped issues and posts to the pinned `Daily dev log` issue. Labels it uses: `agent:hold`
+(skip this issue), `agent:needs-human` (a PR waiting on you), `agent:shipped`, `agent:log`. It never touches
+`.github/`, `.claude/`, Cloudflare or Wrangler config, migrations, sign-in or the triage, and holds issues that need
+them. Change its behavior in `docs/agents/daily-dev.md`.
 
 ## Workers Builds (Cloudflare CI)
 

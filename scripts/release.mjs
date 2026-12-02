@@ -3,6 +3,11 @@
 //   node scripts/release.mjs <patch|minor|major> [--dry]
 //     Moves the Unreleased entries into a dated version section, bumps the root package.json, commits
 //     "Release vX.Y.Z" and adds an annotated tag. Nothing is pushed.
+//   node scripts/release.mjs <patch|minor|major> --no-tag
+//     The same without the tag, for a release that reaches main through a pull request (main only takes PRs).
+//   node scripts/release.mjs --tag
+//     Once that pull request has merged, on main: tags HEAD as v<package.json version> with its CHANGELOG notes.
+//     Push it with `git push origin vX.Y.Z`.
 //   node scripts/release.mjs --check
 //     Used by `pnpm deploy:production`: passes only when HEAD is the tagged release for package.json's version,
 //     the working tree is clean, and CHANGELOG.md has that version's section.
@@ -18,6 +23,7 @@ const pkgPath = join(root, "package.json");
 const logPath = join(root, "CHANGELOG.md");
 const args = process.argv.slice(2);
 const dry = args.includes("--dry");
+const noTag = args.includes("--no-tag");
 
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" }).trim();
 const fail = (msg) => {
@@ -32,6 +38,27 @@ const clean = git("status", "--porcelain") === "";
 function unreleasedBody(text) {
   const m = /^## \[Unreleased\][^\n]*\n([\s\S]*?)(?=^## \[|^\[Unreleased\]:)/m.exec(text);
   return m ? m[1].trim() : "";
+}
+
+/** The notes under `## [version]`, up to the next version heading or the compare links. */
+function versionBody(text, version) {
+  const head = `## [${version}]`;
+  const start = text.split("\n").findIndex((l) => l.startsWith(head));
+  if (start < 0) return "";
+  const lines = text.split("\n").slice(start + 1);
+  const end = lines.findIndex((l) => l.startsWith("## [") || l.startsWith("[Unreleased]:"));
+  return (end < 0 ? lines : lines.slice(0, end)).join("\n").trim();
+}
+
+if (args.includes("--tag")) {
+  const tag = `v${pkg.version}`;
+  const notes = versionBody(log, pkg.version);
+  if (!notes) fail(`CHANGELOG.md has no notes for ${pkg.version}`);
+  if (git("tag", "--list", tag)) fail(`${tag} already exists`);
+  if (!clean) fail("the working tree has uncommitted changes");
+  git("tag", "-a", tag, "-m", `EdgeWrath ${tag}\n\n${notes}`);
+  console.log(`release: tagged ${tag} at ${git("rev-parse", "--short", "HEAD")}. Push it with: git push origin ${tag}`);
+  process.exit(0);
 }
 
 if (args.includes("--check")) {
@@ -53,7 +80,7 @@ if (args.includes("--check")) {
 }
 
 const kind = args.find((a) => ["patch", "minor", "major"].includes(a));
-if (!kind) fail("usage: node scripts/release.mjs <patch|minor|major> [--dry] | --check");
+if (!kind) fail("usage: node scripts/release.mjs <patch|minor|major> [--dry] [--no-tag] | --tag | --check");
 if (!clean && !dry) fail("commit or stash your changes first");
 const body = unreleasedBody(log);
 if (!body) fail("CHANGELOG.md has nothing under [Unreleased]");
@@ -84,5 +111,9 @@ writeFileSync(logPath, out);
 git("add", "package.json", "CHANGELOG.md");
 const trailer = process.env.RELEASE_TRAILER ? `\n\n${process.env.RELEASE_TRAILER}` : "";
 git("commit", "-q", "-m", `Release v${next}\n\n${body}${trailer}`);
+if (noTag) {
+  console.log(`release: committed v${next} without a tag. After it merges, on main: node scripts/release.mjs --tag`);
+  process.exit(0);
+}
 git("tag", "-a", `v${next}`, "-m", `EdgeWrath v${next}\n\n${body}`);
 console.log(`release: committed and tagged v${next}. Push with: git push --follow-tags`);
