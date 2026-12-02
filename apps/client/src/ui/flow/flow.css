@@ -618,12 +618,16 @@
   background: rgba(14, 13, 11, 0.62) !important;
 }
 .splash-inner {
+  max-width: min(560px, 100vw);
+  padding: 0 20px;
   text-align: center;
   animation: enter-up 400ms var(--ease);
 }
 .splash .tagline {
-  margin: 16px 0 48px;
-  font-size: 20px;
+  margin: 16px auto 48px;
+  font-size: clamp(16px, 2.2vw, 20px);
+  line-height: 1.35;
+  text-wrap: balance;
   color: var(--ink-2);
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
 }

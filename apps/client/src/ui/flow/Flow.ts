@@ -409,7 +409,7 @@ export class Flow {
       `<div class="splash-inner">
         <div class="die-spin" aria-hidden="true"><svg viewBox="0 0 100 100"><polygon points="50,3 93,27 93,73 50,97 7,73 7,27"/><path d="M50 3 L27 62 L73 62 Z M7 27 L27 62 L7 73 M93 27 L73 62 L93 73 M27 62 L50 97 L73 62"/></svg><b>20</b></div>
         <h1 class="logo">Edge<span>Wrath</span></h1>
-        <p class="tagline">Roll initiative. Then roll everything else.</p>
+        <p class="tagline">Arcane spells, sharp steel, and duels with a twist.</p>
         <p class="press">Press any key or button</p>
       </div>
       <footer>Prototype · made with open-source everything</footer>`,

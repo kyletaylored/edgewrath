@@ -86,6 +86,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 - CI runs on a pinned `ubuntu-26.04` and Node 26 with the current checkout, setup-node, pnpm and cache actions. It
   cancels superseded pull request runs, caches Playwright's browser, skips the test job for changes to docs alone,
   and ends in a single `ci-ok` check that branch rules can require.
+- Refreshed the title-screen subtitle ("Arcane spells, sharp steel, and duels with a twist.") with responsive sizing
+  for narrow screens.
 
 ### Fixed
 

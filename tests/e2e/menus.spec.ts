@@ -210,3 +210,23 @@ test("report from admin and non-main menus keeps the screen open and captures th
   expect(submitted[1]?.shotBytes).toBeGreaterThan(1000);
   expect(errors).toEqual([]);
 });
+
+test("title screen subtitle fits desktop and narrow viewports and navigates to the main menu", async ({ page }) => {
+  await page.route("**/api/**", (r) => r.abort());
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/");
+  const tagline = page.locator(".splash .tagline");
+  await expect(tagline).toHaveText("Arcane spells, sharp steel, and duels with a twist.");
+  const narrowBox = await tagline.boundingBox();
+  expect(narrowBox).not.toBeNull();
+  expect(narrowBox?.x ?? -1).toBeGreaterThanOrEqual(0);
+  expect((narrowBox?.x ?? 0) + (narrowBox?.width ?? 999)).toBeLessThanOrEqual(360);
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const wideBox = await tagline.boundingBox();
+  expect(wideBox).not.toBeNull();
+  expect((wideBox?.x ?? 0) + (wideBox?.width ?? 9999)).toBeLessThanOrEqual(1280);
+
+  await page.keyboard.press("Space");
+  await expect(page.locator(".main-menu")).toBeVisible();
+});
