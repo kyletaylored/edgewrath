@@ -1,0 +1,73 @@
+{
+  "repository": "kyletaylored/edgewrath",
+  "workers": {
+    "edgewrath-api": {
+      "productionBranch": "main",
+      "production": {
+        "rootDirectory": "/workers/api",
+        "buildCommand": "",
+        "deployCommand": "pnpm cf:deploy",
+        "pathIncludes": [
+          "workers/api/*",
+          "packages/content/*",
+          "packages/db/*",
+          "packages/sim/*",
+          "package.json",
+          "pnpm-lock.yaml",
+          "pnpm-workspace.yaml",
+          "tsconfig.base.json"
+        ],
+        "secrets": ["DD_API_KEY"]
+      },
+      "previews": {
+        "rootDirectory": "/workers/api",
+        "buildCommand": "",
+        "deployCommand": "pnpm cf:preview",
+        "pathIncludes": [
+          "workers/api/*",
+          "packages/content/*",
+          "packages/db/*",
+          "packages/sim/*",
+          "package.json",
+          "pnpm-lock.yaml",
+          "pnpm-workspace.yaml",
+          "tsconfig.base.json"
+        ],
+        "secrets": ["DD_API_KEY"]
+      }
+    },
+    "edgewrath-realtime": {
+      "productionBranch": "main",
+      "production": {
+        "rootDirectory": "/workers/realtime",
+        "buildCommand": "pnpm cf:build",
+        "deployCommand": "pnpm cf:deploy",
+        "pathIncludes": [
+          "workers/realtime/*",
+          "apps/client/*",
+          "packages/*",
+          "package.json",
+          "pnpm-lock.yaml",
+          "pnpm-workspace.yaml",
+          "tsconfig.base.json"
+        ],
+        "secrets": ["DD_API_KEY"]
+      },
+      "previews": {
+        "rootDirectory": "/workers/realtime",
+        "buildCommand": "pnpm cf:build",
+        "deployCommand": "pnpm cf:preview",
+        "pathIncludes": [
+          "workers/realtime/*",
+          "apps/client/*",
+          "packages/*",
+          "package.json",
+          "pnpm-lock.yaml",
+          "pnpm-workspace.yaml",
+          "tsconfig.base.json"
+        ],
+        "secrets": ["DD_API_KEY"]
+      }
+    }
+  }
+}

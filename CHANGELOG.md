@@ -49,6 +49,7 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 ### Changed
 
 - The account popup is replaced by the Account page.
+- Workers Builds settings for both Workers live in `cloudflare-builds.json` and sync to Cloudflare with `scripts/cf-builds.mjs` (`plan`, `apply`, `pull`), instead of being kept by hand in the dashboard. Previews now run `pnpm cf:build` / `pnpm cf:preview` like the docs said, so pull request previews apply migrations to the dev database and report to Datadog, and only build when their Worker's paths change.
 - The version stamp and bug button no longer float over the corner of the screen. The version, About and Report a
   problem sit at the foot of the main menu, and the pause menu has Report a problem and About.
 
