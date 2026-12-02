@@ -7,6 +7,7 @@ import { type AccountRow, GameError, newId } from "./index.js";
  */
 
 export type Role = "player" | "dev" | "admin";
+export const SUSPENDED = "This account is suspended. Ask an admin if you think that's a mistake.";
 export const ROLES: readonly Role[] = ["player", "dev", "admin"];
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -207,6 +208,7 @@ export async function loginPassword(
     throw new GameError(401, "Wrong username or password.");
   }
   if (fails) await db.prepare("DELETE FROM login_failures WHERE username = ?").bind(key).run();
+  if (account.suspended_at) throw new GameError(403, SUSPENDED);
   return account;
 }
 
@@ -231,6 +233,7 @@ export async function signInWithGoogle(
   const email = g.email && g.emailVerified ? g.email.toLowerCase() : null;
   const linked = await db.prepare("SELECT * FROM accounts WHERE google_sub = ?").bind(g.sub).first<AccountRow>();
   if (linked) {
+    if (linked.suspended_at) throw new GameError(403, SUSPENDED);
     if (current && current.kind !== "guest" && current.id !== linked.id)
       throw new GameError(409, "That Google account is already linked to another EdgeWrath account.");
     return linked;

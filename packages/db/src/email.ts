@@ -154,3 +154,13 @@ export async function finishPasswordReset(
   ]);
   return (await accountById(db, account.id)) as AccountRow;
 }
+
+/** An admin-triggered reset link for an account with a confirmed email (same token rules as "Forgot password"). */
+export async function startAdminPasswordReset(
+  db: D1Database,
+  account: AccountRow,
+  now = Date.now(),
+): Promise<{ email: string; token: string }> {
+  if (!account.email) throw new GameError(409, "That account has no confirmed email.");
+  return { email: account.email, token: await issue(db, account.id, "reset", account.email, now) };
+}

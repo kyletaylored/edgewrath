@@ -103,8 +103,14 @@ renamed in the same release that stops using them).
   `needsUsername` makes the menu ask. Guests keep "Guest ABCD"; dev logins keep "<name> (dev)".
 - Online matches show opponents' usernames over their heads (`players` server message from `MatchRoom`, drawn by
   `Hud.setNameplates`). Devs and admins are purple (`--staff`). Never let a client choose its own name or role.
-- Roles (`accounts.role`): `player`, `dev`, `admin`. Admins manage them on the in-game admin page
-  (`ui/AccountDialogs.ts`, `/api/admin/*`). The first admin is set with the D1 command in
+- Roles (`accounts.role`): `player`, `dev`, `admin`. Admins manage accounts on the admin page (`ui/flow/adminPage.ts`,
+  `/api/admin/*`, logic in `packages/db/src/admin.ts`): a paged, filtered, sorted table and per-account actions
+  (role, rename, reset link or temporary password, sign out everywhere, suspend, delete). Nobody acts on their own
+  account there, and the last admin can't be suspended, deleted or demoted. Suspended accounts (`suspended_at`)
+  fail every sign-in and session lookup.
+- Invites (`invites`, 7 days, hashed token): admins invite an email with a role; `/#invite=<token>` opens a dialog
+  to sign up or in (password, or Google via an `ew_invite` cookie through the round trip), which applies the role
+  (never lowering one) and confirms the email. The first admin is set with the D1 command in
   `workers/api/wrangler.jsonc`. There is always at least one admin.
 - Email goes through Cloudflare Email Sending (the `EMAIL` `send_email` binding and `EMAIL_FROM` var in
   `workers/api/wrangler.jsonc`; the sender's domain must be onboarded). Players add an address on the Account

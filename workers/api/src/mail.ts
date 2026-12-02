@@ -48,6 +48,21 @@ export function sendVerifyEmail(env: MailEnv, to: string, link: string) {
   );
 }
 
+export function sendInviteEmail(env: MailEnv, to: string, link: string, inviter: string, role: string) {
+  const as = role === "player" ? "" : ` as a ${role}`;
+  return send(
+    env,
+    to,
+    `${inviter} invited you to EdgeWrath`,
+    compose(
+      `${inviter} invited you to join EdgeWrath${as}, a browser 1v1 fighting game with dice crits.`,
+      "Accept the invite",
+      link,
+      "The link works for 7 days. Create an account with a username and password, or continue with Google. If you weren't expecting this, ignore it.",
+    ),
+  );
+}
+
 export function sendResetEmail(env: MailEnv, to: string, link: string) {
   return send(
     env,

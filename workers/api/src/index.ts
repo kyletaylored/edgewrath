@@ -9,9 +9,11 @@
 import { MYTHIC, RANKED_SKILL_BUDGET, respecGold, SELL_BACK, skillPoints, xpToNext } from "@edgewrath/content";
 import {
   type AccountRow,
+  acceptInvite,
   accountById,
   accountFromRequest,
   addPassword,
+  adminRename,
   BLACKSMITH,
   buy,
   type CharacterRow,
@@ -20,13 +22,17 @@ import {
   craftMythic,
   createCharacter,
   createGuestAccount,
+  createInvite,
   createSession,
+  deleteAccount,
   finishPasswordReset,
   GameError,
   GUEST_SESSION_TTL_MS,
   getCharacter,
   hashToken,
-  listAccounts,
+  inviteByToken,
+  listAccountsPage,
+  listInvites,
   listStash,
   loadoutGearScore,
   loginPassword,
@@ -39,18 +45,23 @@ import {
   readCookie,
   registerPassword,
   removeEmail,
+  resendInvite,
   resetPassword,
   resolveLoadout,
   respec,
+  revokeInvite,
   SESSION_COOKIE,
   SESSION_TTL_MS,
   type StashRow,
   saveSkills,
   sell,
   setRole,
+  setSuspended,
   setUsername,
   shopToday,
   signInWithGoogle,
+  signOutEverywhere,
+  startAdminPasswordReset,
   startEmailVerify,
   startPasswordReset,
   upsertAccount,
@@ -58,7 +69,7 @@ import {
   validateNewCharacter,
   walletOf,
 } from "@edgewrath/db";
-import { emailEnabled, sendResetEmail, sendVerifyEmail } from "./mail.js";
+import { emailEnabled, sendInviteEmail, sendResetEmail, sendVerifyEmail } from "./mail.js";
 import { fileReport } from "./reports.js";
 import { logError, tagSpan } from "./telemetry.js";
 
@@ -266,6 +277,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       displayName: user.global_name || user.username,
       avatar: user.avatar ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=64` : null,
     });
+    if (account.suspended_at) return Response.redirect(`${url.origin}/?login=failed&reason=suspended`, 302);
     const token = await createSession(env.DB, account.id);
     const headers = new Headers({ Location: `${url.origin}/?login=ok` });
     headers.append("Set-Cookie", sessionCookie(token, req));
@@ -281,7 +293,16 @@ async function route(req: Request, env: Env): Promise<Response> {
       path === "/api/auth/register"
         ? await registerPassword(env.DB, { username: b.username, password: b.password }, current)
         : await loginPassword(env.DB, { username: b.username, password: b.password });
-    return signedIn(req, env, account, path === "/api/auth/register" ? 201 : 200);
+    // From an invite link: the invite's role and email go onto the account just made or signed in to.
+    const final = b.invite ? await acceptInvite(env.DB, b.invite, account) : account;
+    return signedIn(req, env, final, path === "/api/auth/register" ? 201 : 200);
+  }
+
+  // What an invite link is for, before the invitee signs up (POST so the token stays out of URLs and logs).
+  if (path === "/api/auth/invite" && method === "POST") {
+    const inv = await inviteByToken(env.DB, (await body(req)).token);
+    if (!inv) throw new GameError(404, "That invite has expired, was revoked or was already used. Ask for a new one.");
+    return json({ email: inv.email, role: inv.role, invitedBy: inv.by_name });
   }
 
   if (path === "/api/auth/google" && method === "GET") {
@@ -295,14 +316,17 @@ async function route(req: Request, env: Env): Promise<Response> {
     auth.searchParams.set("scope", "openid email profile");
     auth.searchParams.set("state", state);
     auth.searchParams.set("prompt", "select_account");
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: auth.toString(),
-        // Always Secure: browsers also accept Secure cookies on http://localhost, so local dev still works.
-        "Set-Cookie": `ew_google_state=${state}; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
-      },
-    });
+    // Always Secure: browsers also accept Secure cookies on http://localhost, so local dev still works.
+    const headers = new Headers({ Location: auth.toString() });
+    headers.append(
+      "Set-Cookie",
+      `ew_google_state=${state}; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`,
+    );
+    // Continuing an invite with Google: carry its token through the round trip.
+    const invite = url.searchParams.get("invite");
+    if (invite && /^[\w-]{20,100}$/.test(invite))
+      headers.append("Set-Cookie", `ew_invite=${invite}; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+    return new Response(null, { status: 302, headers });
   }
 
   if (path === "/api/auth/google/callback" && method === "GET") {
@@ -358,10 +382,23 @@ async function route(req: Request, env: Env): Promise<Response> {
       );
     } catch (e) {
       if (e instanceof GameError && e.status === 409) return fail("google-linked");
+      if (e instanceof GameError && e.status === 403) return fail("suspended");
       throw e;
     }
-    const headers = new Headers({ Location: `${url.origin}/?login=ok` });
+    let invited = "";
+    const inviteToken = readCookie(req.headers.get("Cookie"), "ew_invite");
+    if (inviteToken) {
+      try {
+        account = await acceptInvite(env.DB, inviteToken, account);
+        invited = "&invite=accepted";
+      } catch {
+        invited = "&invite=failed";
+      }
+    }
+    const headers = new Headers({ Location: `${url.origin}/?login=ok${invited}` });
     headers.append("Set-Cookie", clearCookie("ew_google_state"));
+    if (inviteToken)
+      headers.append("Set-Cookie", "ew_invite=; Path=/api/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
     if (account.id !== current?.id)
       headers.append("Set-Cookie", sessionCookie(await createSession(env.DB, account.id), req));
     return new Response(null, { status: 302, headers });
@@ -439,6 +476,10 @@ async function route(req: Request, env: Env): Promise<Response> {
     return json(await me(env, (await accountById(env.DB, account.id)) as AccountRow));
   }
 
+  if (path === "/api/account/accept-invite" && method === "POST") {
+    return json(await me(env, await acceptInvite(env.DB, (await body(req)).token, account)));
+  }
+
   if (path === "/api/account/username" && method === "PUT") {
     return json(await me(env, await setUsername(env.DB, account, (await body(req)).username)));
   }
@@ -456,8 +497,72 @@ async function route(req: Request, env: Env): Promise<Response> {
   // ---------------------------------------------------------- admin
   if (path.startsWith("/api/admin/")) {
     if (account.role !== "admin") throw new GameError(403, "Admins only.");
+    const sp = url.searchParams;
     if (path === "/api/admin/accounts" && method === "GET")
-      return json({ accounts: await listAccounts(env.DB, url.searchParams.get("q") ?? "") });
+      return json(
+        await listAccountsPage(env.DB, {
+          q: sp.get("q") ?? "",
+          role: sp.get("role") ?? "",
+          signIn: sp.get("signIn") ?? "",
+          status: (sp.get("status") ?? "") as "active" | "suspended" | "",
+          sort: sp.get("sort") ?? "joined",
+          dir: sp.get("dir") ?? "desc",
+          page: Number(sp.get("page") ?? 1),
+          pageSize: Number(sp.get("pageSize") ?? 25),
+        }),
+      );
+    const act = path.match(/^\/api\/admin\/accounts\/([\w-]+)(?:\/([a-z-]+))?$/);
+    if (act) {
+      const id = act[1] as string;
+      const what = act[2] ?? "";
+      if (what === "username" && method === "PUT") {
+        await adminRename(env.DB, id, (await body(req)).username);
+        return json({ ok: true });
+      }
+      if (what === "sign-out" && method === "POST") {
+        await signOutEverywhere(env.DB, id);
+        return json({ ok: true });
+      }
+      if (what === "suspend" && method === "POST") {
+        await setSuspended(env.DB, account, id, (await body(req)).suspended !== false);
+        return json({ ok: true });
+      }
+      if (what === "reset-link" && method === "POST") {
+        if (!emailEnabled(env)) throw new GameError(503, "Email isn't set up on this server yet.");
+        const target = await accountById(env.DB, id);
+        if (!target) throw new GameError(404, "No such account.");
+        const { email, token } = await startAdminPasswordReset(env.DB, target);
+        await sendResetEmail(env, email, `${url.origin}/#reset=${token}`);
+        return json({ sentTo: email });
+      }
+      if (what === "" && method === "DELETE") {
+        await deleteAccount(env.DB, account, id, (await body(req)).confirm);
+        return json({ ok: true });
+      }
+    }
+    if (path === "/api/admin/invites" && method === "GET") return json({ invites: await listInvites(env.DB) });
+    const sendInvite = async (inv: { email: string; role: string; token: string }) => {
+      if (!emailEnabled(env)) throw new GameError(503, "Email isn't set up on this server yet.");
+      try {
+        await sendInviteEmail(env, inv.email, `${url.origin}/#invite=${inv.token}`, account.display_name, inv.role);
+      } catch (e) {
+        logError("invite_email_failed", e, { account: account.id });
+        throw new GameError(502, "We couldn't send the invite email. Try again in a minute.");
+      }
+    };
+    if (path === "/api/admin/invites" && method === "POST") {
+      if (!emailEnabled(env)) throw new GameError(503, "Email isn't set up on this server yet.");
+      const b = await body(req);
+      const inv = await createInvite(env.DB, account, { email: b.email, role: b.role });
+      await sendInvite(inv);
+      return json({ invites: await listInvites(env.DB) }, 201);
+    }
+    const invAct = path.match(/^\/api\/admin\/invites\/([\w-]+)\/(resend|revoke)$/);
+    if (invAct && method === "POST") {
+      if (invAct[2] === "resend") await sendInvite(await resendInvite(env.DB, account, invAct[1] as string));
+      else await revokeInvite(env.DB, invAct[1] as string);
+      return json({ invites: await listInvites(env.DB) });
+    }
     const roleMatch = path.match(/^\/api\/admin\/accounts\/([\w-]+)\/role$/);
     if (roleMatch && method === "PUT") {
       await setRole(env.DB, account, roleMatch[1] as string, (await body(req)).role);

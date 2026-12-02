@@ -13,6 +13,15 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Added
 
+- Admin page (Account → Admin) with an accounts table: search by name, username, email or id; filter by role,
+  sign-in and status; sort by name, role, characters, last seen or joined; pages of 10 to 100. Manage an account
+  to change its role or username, email a password-reset link or set a temporary password, sign it out
+  everywhere, suspend or restore it, or delete it (type the username to confirm). Guests are listed only when
+  filtered for.
+- Invites: admins invite an email address with a role from the Invites tab. The link works for 7 days; signing up
+  or in through it (password or Google) gives that role and confirms the email. Invites can be resent (a new
+  link) or revoked, and the tab shows who accepted.
+- Suspended accounts are signed out and can't sign in until an admin restores them.
 - Names over heads in online matches: each opponent's username floats above their fighter, with their character
   and level underneath. Devs and admins show in purple. The server sets names and roles from accounts, so the
   colour can't be faked.
