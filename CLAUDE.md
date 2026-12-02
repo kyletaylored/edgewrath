@@ -51,10 +51,13 @@ blessing, enemy, magic school, control, or a core rule (parry window, rounds, di
 
 ## Daily development agent
 
-A scheduled agent (Claude Code `/daily-dev`, or any agent told to follow `docs/agents/daily-dev.md`) runs after the
-nightly triage. It takes up to 5 triaged `from: dev` / `from: admin` issues, opens one PR each (or per group the
-triage marked `ship_with`), merges them when `ci-ok`, the Cloudflare Previews and its own review pass, cuts one
-release, comments on the shipped issues and posts to the pinned `Daily dev log` issue. Labels it uses: `agent:hold`
+A scheduled agent (Claude Code `/daily-dev`, or any agent told to follow `docs/agents/daily-dev.md`) runs several
+times a day. Each run is a short shift: it resumes an unfinished agent PR if there is one, otherwise takes the next
+triaged `from: dev` / `from: admin` issue (or a group the triage marked `ship_with`), and merges it when `ci-ok`, the
+Cloudflare Previews and its own review pass. Up to 5 merge a day, and a release is cut once nothing is in flight.
+Runs don't remember each other, so progress lives in GitHub: the `agent:working` label, a pushed `agent/<n>-<slug>`
+branch, a draft PR's Progress checklist and an `<!-- agent-run -->` note for the next run. It comments on shipped
+issues and keeps one comment a day on the pinned `Daily dev log` issue. Labels it uses: `agent:working`, `agent:hold`
 (skip this issue), `agent:needs-human` (a PR waiting on you), `agent:shipped`, `agent:log`. It never touches
 `.github/`, `.claude/`, Cloudflare or Wrangler config, migrations, sign-in or the triage, and holds issues that need
 them. Change its behavior in `docs/agents/daily-dev.md`.
