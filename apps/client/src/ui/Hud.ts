@@ -31,6 +31,9 @@ export const BLESSING_ICON: Record<string, IconName> = {
 };
 const CONTROLS_SEEN_KEY = "edgewrath.controlsSeen";
 
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   cls?: string,
@@ -117,6 +120,7 @@ export class Hud {
   private pips: HTMLDivElement;
   private foeName: HTMLDivElement;
   private plateLayer: HTMLDivElement;
+  private foePlate: { name: string; staff: boolean } | null = null;
   private plateEls = new Map<number, HTMLDivElement>();
   private foeHp: Bar;
   private foeResource: Bar;
@@ -320,6 +324,11 @@ export class Hud {
     }
   }
 
+  /** The opponent's username for the panel at the top (online duels), or null for offline and horde. */
+  setFoePlate(plate: { name: string; staff: boolean } | null): void {
+    this.foePlate = plate;
+  }
+
   setReticle(pos: { x: number; y: number } | null): void {
     if (!pos) {
       this.reticle.hidden = true;
@@ -434,7 +443,13 @@ export class Hud {
 
     this.foeBox.hidden = !foe;
     if (foe) {
-      const nm = `${foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name}${foe.stagger > 0 ? "<small>Staggered</small>" : ""}`;
+      const what = foe.loadout.enemy ? ENEMIES[foe.loadout.enemy].name : CLASSES[foe.loadout.cls].name;
+      const staggered = foe.stagger > 0 ? "<small>Staggered</small>" : "";
+      // Online opponents: their username, with their class underneath. Otherwise the class (or enemy) alone.
+      const p = this.foePlate;
+      const nm = p
+        ? `<span class="user${p.staff ? " staff" : ""}">${escapeHtml(p.name)}</span>${staggered}<span class="cls">${what}</span>`
+        : `${what}${staggered}`;
       html(this.foeName, nm);
       this.foeHp.segments(foe.maxHp);
       this.foeHp.set(foe.hp, foe.maxHp, undefined, dt);

@@ -16,6 +16,7 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 - Names over heads in online matches: each opponent's username floats above their fighter, with their character
   and level underneath. Devs and admins show in purple. The server sets names and roles from accounts, so the
   colour can't be faked.
+- The opponent panel at the top of the screen shows their username, with their class underneath (online duels).
 - An Account page in the menus: your name (which you can change), role, member since, characters, wins, losses and
   rating, and how you sign in. Google accounts aren't asked for a password: one is an optional extra.
 - Email: add an address from the Account page and confirm it from the link we send. A confirmed email can be used

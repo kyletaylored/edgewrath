@@ -465,6 +465,8 @@ export class Session {
           const lockedFighter = me.lockTarget >= 0 ? frame.fighters[me.lockTarget] : undefined;
           const locked = lockedFighter && lockedFighter.hp > 0 ? (frame.poses[me.lockTarget] ?? null) : null;
           this.rig.update(dt, myPose, locked, this.paused ? 0 : snap.lookX, this.paused ? 0 : snap.lookY);
+          const foePlate = !h && foe ? game.plates?.().find((p) => p.slot === foe.id) : undefined;
+          this.hud.setFoePlate(foePlate ? { name: foePlate.name, staff: foePlate.role !== "player" } : null);
           // Loudmouth's flaw: the opponent sees your resource meter.
           this.hud.update(
             dt,
