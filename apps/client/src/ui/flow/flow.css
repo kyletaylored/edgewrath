@@ -170,7 +170,7 @@
 }
 
 /* ---------- buttons ---------- */
-.flow .actions button,
+.flow .actions > button,
 .flow .room-row button,
 .flow .name-row button {
   display: inline-flex;
@@ -190,38 +190,42 @@
     border-color 120ms var(--ease),
     transform 120ms var(--ease);
 }
-.flow .actions button:hover:not(:disabled),
+.flow .actions > button:hover:not(:disabled),
 .flow .room-row button:hover,
 .flow .name-row button:hover {
   background: var(--bg-4);
 }
-.flow .actions button:active:not(:disabled) {
+.flow .actions > button:active:not(:disabled) {
   transform: scale(0.98);
 }
-.flow .actions button.primary,
+.flow .actions > button.primary,
 .flow button.primary {
   background: var(--accent);
   border-color: transparent;
   color: #fff7ef;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-.flow .actions button.primary:hover:not(:disabled) {
+.flow .actions > button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
-.flow .actions .primary {
+.flow .actions > .primary {
   margin-left: auto;
 }
-.flow .actions button.danger {
+.flow .actions > button.danger {
   background: transparent;
   border-color: transparent;
   color: var(--bad-ink);
 }
-.flow .actions button.danger:hover {
+.flow .actions > button.danger:hover {
   background: rgba(229, 72, 77, 0.1);
 }
-.flow .actions button:disabled {
+.flow .actions > button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+.flow .actions .panel-foot {
+  flex-basis: 100%;
+  margin-top: 2px;
 }
 .flow .step {
   display: block;

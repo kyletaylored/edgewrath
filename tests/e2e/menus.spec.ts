@@ -39,3 +39,173 @@ test("menu footer: version, About with credits, and an offline Report a problem 
   expect(url.searchParams.get("title")).toBe("[Feature] Axe points backwards");
   expect(errors.filter((e) => !e.includes("ERR_FAILED"))).toEqual([]);
 });
+
+test("report from admin and non-main menus keeps the screen open and captures the visible menu UI", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+
+  const submitted: { context: { mode: string; details: string[] }; shotBytes: number }[] = [];
+  await page.route("**/api/config", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        discord: false,
+        google: false,
+        password: true,
+        reports: true,
+        email: false,
+        devLogin: false,
+      }),
+    }),
+  );
+  await page.route("**/api/session", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        config: { online: true, reports: true, devLogin: false, google: false, discord: false, email: false },
+        me: {
+          account: {
+            id: "acc_adm1",
+            name: "AdminSecretName",
+            username: "adminsecretname",
+            email: "admin-secret@example.com",
+            pendingEmail: null,
+            role: "admin",
+            kind: "account",
+            hasPassword: true,
+            google: false,
+            discord: false,
+            needsUsername: false,
+            avatar: null,
+            createdAt: 1700000000000,
+          },
+          wallet: { gold: 250, materials: {} },
+          characters: [],
+          stash: [],
+          rating: null,
+        },
+      }),
+    }),
+  );
+  await page.route("**/api/admin/accounts**", (r) =>
+    r.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        total: 1,
+        accounts: [
+          {
+            id: "acc_plr9",
+            name: "PlayerSecretHandle",
+            username: "playersecrethandle",
+            email: "player-secret@example.com",
+            role: "player",
+            kind: "account",
+            hasPassword: true,
+            google: false,
+            discord: false,
+            characters: 2,
+            gold: 100,
+            suspended: false,
+            lastSeenAt: 1700000000000,
+            createdAt: 1700000000000,
+          },
+        ],
+      }),
+    }),
+  );
+  await page.route("**/api/reports", async (r) => {
+    const body = r.request().postDataBuffer() ?? Buffer.alloc(0);
+    const text = body.toString("latin1");
+    const ctxMatch = /name="context"\r\n\r\n(\{[^\r\n]+\})/.exec(text);
+    const pngSig = "\x89PNG\r\n\x1a\n";
+    const pngIdx = text.indexOf(pngSig);
+    submitted.push({
+      context: ctxMatch ? (JSON.parse(ctxMatch[1]) as { mode: string; details: string[] }) : { mode: "", details: [] },
+      shotBytes: pngIdx >= 0 ? body.length - pngIdx : 0,
+    });
+    await r.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ number: 99, url: "https://github.com/kyletaylored/edgewrath/issues/99" }),
+    });
+  });
+
+  await page.goto("/?menu");
+  await expect(page.locator(".main-menu")).toBeVisible();
+
+  // Navigate to Account -> Admin and open Report a problem without returning to the main menu.
+  await page.click("#ac-account");
+  await expect(page.locator(".flow.account")).toBeVisible();
+  await page.click("#ap-admin");
+  await expect(page.locator(".flow.admin")).toBeVisible();
+  await expect(page.locator("table.accounts")).toContainText("acc_plr9");
+
+  await page.click(".flow.admin [data-report]");
+  await expect(page.locator(".modal")).toContainText("Report a problem");
+  await expect(page.locator(".flow.admin")).toBeVisible();
+  await expect(page.locator("#rp-shot")).toBeChecked();
+
+  // Verify the attached screenshot drew the dark left menu panel with bright UI ink over the 3D background.
+  const panelPainted = await page.evaluate(async () => {
+    const img = document.querySelector<HTMLImageElement>("#rp-shot-img");
+    if (!img) return { loaded: false, inkPixels: 0, width: 0 };
+    if (!img.complete) {
+      await new Promise<void>((res) => {
+        img.onload = () => res();
+        img.onerror = () => res();
+      });
+    }
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const ctx = c.getContext("2d");
+    if (!ctx || c.width === 0 || c.height === 0) return { loaded: false, inkPixels: 0, width: c.width };
+    ctx.drawImage(img, 0, 0);
+    // Sample the upper-left panel header region where "Admin" and controls sit over dark --bg-1/#161513.
+    const sampleW = Math.min(260, Math.floor(c.width * 0.32));
+    const sampleH = Math.min(180, Math.floor(c.height * 0.35));
+    const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+    let darkBg = 0;
+    let brightInk = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i] ?? 0;
+      const g = data[i + 1] ?? 0;
+      const b = data[i + 2] ?? 0;
+      if (r >= 15 && r <= 32 && g >= 14 && g <= 30 && b >= 12 && b <= 28) darkBg++;
+      if (r > 180 && g > 170 && b > 155) brightInk++;
+    }
+    return { loaded: true, darkBg, brightInk, width: c.width };
+  });
+  expect(panelPainted.loaded).toBe(true);
+  expect(panelPainted.width).toBeGreaterThan(200);
+  expect(panelPainted.darkBg).toBeGreaterThan(500);
+  expect(panelPainted.brightInk).toBeGreaterThan(20);
+
+  await page.fill("#rp-title", "Admin filter glitch");
+  await page.click("#rp-send");
+  await expect(page.locator(".modal")).toContainText("issue #99");
+  await page.click("#rp-done");
+  // Still on the Admin screen after closing the report modal.
+  await expect(page.locator(".flow.admin")).toBeVisible();
+  expect(submitted[0]?.context).toMatchObject({ mode: "Menus", details: ["Screen: admin"] });
+  expect(submitted[0]?.shotBytes).toBeGreaterThan(1000);
+
+  // Navigate to another non-main menu (Create character) and open Report a problem without returning to main menu.
+  await page.click("#ad-back");
+  await page.click("#ap-back");
+  await page.click("#mm-new");
+  await expect(page.locator(".flow.create")).toBeVisible();
+  await page.click(".flow.create [data-report]");
+  await expect(page.locator(".modal")).toContainText("Report a problem");
+  await page.click('[data-kind="bug"]');
+  await page.fill("#rp-title", "Create screen overlap");
+  await page.click("#rp-send");
+  await expect(page.locator(".modal")).toContainText("issue #99");
+  await page.click("#rp-done");
+  await expect(page.locator(".flow.create")).toBeVisible();
+  expect(submitted[1]?.context).toMatchObject({ mode: "Menus", details: ["Screen: create"] });
+  expect(submitted[1]?.shotBytes).toBeGreaterThan(1000);
+  expect(errors).toEqual([]);
+});
