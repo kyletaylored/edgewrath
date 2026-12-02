@@ -237,8 +237,10 @@ export class KayKitFighterView implements FighterViewLike {
         if (node) {
           node.parent = slot; // item models are authored in rig units; the slot carries the rig scale
           if (hand === 1 && mk && FLIP_IN_RIGHT_HAND.has(mk)) {
-            node.rotationQuaternion = null;
-            node.rotation.y = Math.PI;
+            // glTF __root__ starts with a 180° Y rotationQuaternion; compose with it so the right hand actually flips.
+            node.rotationQuaternion = (node.rotationQuaternion ?? Quaternion.Identity()).multiply(
+              Quaternion.RotationAxis(Vector3.Up(), Math.PI),
+            );
           }
           for (const m of node.getChildMeshes(false)) {
             m.isPickable = false;

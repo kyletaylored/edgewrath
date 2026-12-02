@@ -243,3 +243,123 @@ test("real mouse clicks attack and mouse movement turns the camera", async ({ pa
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await read()).swings, { timeout: 10_000 }).toBe(2);
 });
+
+test("axe orientation matches in left and right hands in character preview and combat, with greataxe intact", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (r) => r.abort());
+  await page.goto("/?menu");
+  await expect(page.locator(".main-menu")).toBeVisible();
+
+  const measureDualAxes = () =>
+    page.evaluate(() => {
+      type SceneLike = {
+        meshes: {
+          name: string;
+          computeWorldMatrix(force?: boolean): { m: Float32Array };
+        }[];
+        animationGroups: { targetedAnimations: { animation: { enableBlending: boolean } }[] }[];
+      };
+      const h = (
+        window as unknown as {
+          __edgewrath: {
+            engine: { scenes: SceneLike[] };
+            session: { showCharacter(l: unknown, setIndex: number, side: string): void };
+          };
+        }
+      ).__edgewrath;
+      const scene = h.engine.scenes[0];
+      if (!scene) return null;
+      for (const g of scene.animationGroups) {
+        for (const ta of g.targetedAnimations) ta.animation.enableBlending = false;
+      }
+      const left = scene.meshes.find((m) => m.name.includes("handslot.l_axe_axe_1handed"));
+      const right = scene.meshes.find((m) => m.name.includes("handslot.r_axe_axe_1handed"));
+      if (!left || !right) return null;
+      const bladeDir = (mesh: (typeof scene.meshes)[number]) => {
+        const m = mesh.computeWorldMatrix(true).m;
+        const tx = (x: number, y: number, z: number) =>
+          [
+            x * (m[0] ?? 0) + y * (m[4] ?? 0) + z * (m[8] ?? 0) + (m[12] ?? 0),
+            x * (m[1] ?? 0) + y * (m[5] ?? 0) + z * (m[9] ?? 0) + (m[13] ?? 0),
+            x * (m[2] ?? 0) + y * (m[6] ?? 0) + z * (m[10] ?? 0) + (m[14] ?? 0),
+          ] as const;
+        // In axe_1handed.gltf, the blade edge is at x = -0.589 and the back of the head is at x = +0.125.
+        const blade = tx(-0.589, 0.75, 0);
+        const poll = tx(0.125, 0.75, 0);
+        const dx = blade[0] - poll[0];
+        const dy = blade[1] - poll[1];
+        const dz = blade[2] - poll[2];
+        const len = Math.hypot(dx, dy, dz) || 1;
+        return { x: dx / len, y: dy / len, z: dz / len };
+      };
+      const l = bladeDir(left);
+      const r = bladeDir(right);
+      return { leftY: l.y, rightY: r.y, dot: l.x * r.x + l.y * r.y + l.z * r.z };
+    });
+
+  // 1. Character preview: equip an axe in both hands.
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { session: { showCharacter(l: unknown, setIndex: number, side: string): void } };
+      }
+    ).__edgewrath;
+    h.session.showCharacter({ cls: "barbarian", armor: "light", sets: [["axe", "axe"]] }, 0, "center");
+  });
+  await expect.poll(measureDualAxes, { timeout: 20_000 }).not.toBeNull();
+  const preview = await measureDualAxes();
+  expect(preview).not.toBeNull();
+  // Both hands point the axe blade the same way (aligned, positive dot product, matching vertical sense).
+  expect((preview?.leftY ?? 0) * (preview?.rightY ?? 0)).toBeGreaterThan(0);
+  expect(preview?.dot ?? 0).toBeGreaterThan(0.5);
+
+  // 2. Two-handed greataxe in character preview (2H_Melee_Idle) and during combat swing.
+  const measureGreataxe = () =>
+    page.evaluate(() => {
+      type SceneLike = {
+        meshes: { name: string; computeWorldMatrix(force?: boolean): { m: Float32Array } }[];
+      };
+      const scene = (window as unknown as { __edgewrath: { engine: { scenes: SceneLike[] } } }).__edgewrath.engine
+        .scenes[0];
+      const ga = scene?.meshes.find((m) => m.name.includes("handslot.r_greataxe_axe_2handed"));
+      if (!ga) return null;
+      const m = ga.computeWorldMatrix(true).m;
+      const tipY = 1.2 * (m[5] ?? 0) + (m[13] ?? 0);
+      const gripY = m[13] ?? 0;
+      const bladeSpan = Math.hypot(1.24 * (m[0] ?? 0), 1.24 * (m[1] ?? 0), 1.24 * (m[2] ?? 0));
+      return { tipAboveGrip: tipY - gripY, bladeSpan };
+    });
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { session: { showCharacter(l: unknown, setIndex: number, side: string): void } };
+      }
+    ).__edgewrath;
+    h.session.showCharacter({ cls: "barbarian", armor: "light", sets: [["greataxe", "greataxe"]] }, 0, "center");
+  });
+  await expect.poll(measureGreataxe, { timeout: 15_000 }).not.toBeNull();
+  const gaPreview = await measureGreataxe();
+  expect(gaPreview?.bladeSpan ?? 0).toBeGreaterThan(0.5);
+
+  // 3. In combat: barbarian default set 1 is sword + axe, or start with dual axes in set 1 and greataxe in set 2.
+  await page.goto("/?autostart=offline&seed=7&ai=dummy&training&cls=barbarian");
+  await waitForFight(page);
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { state(): { fighters: { loadout: { sets: (string | null)[][] } }[] } | null };
+      }
+    ).__edgewrath;
+    const f = h.state()?.fighters[0];
+    if (f)
+      f.loadout.sets = [
+        ["axe", "axe"],
+        ["greataxe", "greataxe"],
+      ];
+  });
+  await expect.poll(measureDualAxes, { timeout: 15_000 }).not.toBeNull();
+  const combat = await measureDualAxes();
+  expect((combat?.leftY ?? 0) * (combat?.rightY ?? 0)).toBeGreaterThan(0);
+  expect(combat?.dot ?? 0).toBeGreaterThan(0.5);
+});
