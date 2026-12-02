@@ -130,7 +130,7 @@ renamed in the same release that stops using them).
   page and confirm it from a link (`email_tokens`, hashed, 24 h); a confirmed email signs in like a username and
   enables "Forgot your password?" (1 h single-use link to `/#reset=<token>`, kept out of logs and RUM). Accounts
   without one still need an admin reset. Logic: `packages/db/src/email.ts`, mail: `workers/api/src/mail.ts`.
-- `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` nightly (08:00 UTC) on every open issue
+- `.github/workflows/issue-triage.yml` runs `scripts/triage/triage.ts` nightly (08:23 UTC, best effort; the daily agent also runs it first) on every open issue
   without a triage comment, in one Copilot prompt per batch of 10 (one premium request), or on demand (Run workflow
   with issue numbers or `untriaged`). Issues a maintainer filed outside the game get `from: dev`. It turns each report into an agent-ready spec (clear title, expected/actual,
   repro steps, acceptance checks, likely files, routing) posted as one comment marked `<!-- edgewrath-triage -->`

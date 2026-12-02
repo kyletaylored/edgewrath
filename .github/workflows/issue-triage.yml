@@ -14,8 +14,10 @@ name: Issue triage
 
 on:
   schedule:
-    # 08:00 UTC (2 AM US Central), ahead of the daily development run.
-    - cron: "0 8 * * *"
+    # 08:23 UTC (2:23 AM US Central), ahead of the daily development run. Off the hour, because GitHub delays or
+    # drops scheduled runs at the top of the hour under load. Still best effort: the daily development agent also
+    # runs this workflow before it picks issues.
+    - cron: "23 8 * * *"
   workflow_dispatch:
     inputs:
       issues:

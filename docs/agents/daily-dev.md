@@ -34,6 +34,17 @@ gh auth status
 
 Stop and post to the dev log (step 7) if `main` is red: `gh run list --workflow ci.yml --branch main --limit 1`.
 
+Then make sure every open issue is triaged. The nightly triage schedule is best effort (GitHub can delay or drop
+scheduled runs), so run it yourself and wait for it. It costs nothing when there's nothing new:
+
+```sh
+gh workflow run issue-triage.yml -f issues=untriaged
+sleep 10
+gh run watch "$(gh run list --workflow issue-triage.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+```
+
+If it fails, carry on with the issues that are already triaged and mention the failure in the dev log.
+
 ## 2. Pick the work
 
 An issue is eligible when all of these hold:
