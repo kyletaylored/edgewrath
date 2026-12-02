@@ -98,6 +98,11 @@ renamed in the same release that stops using them).
 - Sign-in: guest (cookie only), username + password (PBKDF2, no email), Google (`GOOGLE_CLIENT_ID` /
   `GOOGLE_CLIENT_SECRET`), Discord, and dev login outside production. Signing up or linking Google as a guest
   upgrades that guest in place, so progress is kept. Logic lives in `packages/db/src/auth.ts`.
+- The username is the public name: `accounts.username` is its lowercase key (unique) and `display_name` holds it as
+  typed. It needs no password (`PUT /api/account/username`); Google and Discord accounts start without one and
+  `needsUsername` makes the menu ask. Guests keep "Guest ABCD"; dev logins keep "<name> (dev)".
+- Online matches show opponents' usernames over their heads (`players` server message from `MatchRoom`, drawn by
+  `Hud.setNameplates`). Devs and admins are purple (`--staff`). Never let a client choose its own name or role.
 - Roles (`accounts.role`): `player`, `dev`, `admin`. Admins manage them on the in-game admin page
   (`ui/AccountDialogs.ts`, `/api/admin/*`). The first admin is set with the D1 command in
   `workers/api/wrangler.jsonc`. There is always at least one admin.

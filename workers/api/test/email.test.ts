@@ -115,18 +115,54 @@ describe("password reset", () => {
   });
 });
 
-describe("display name", () => {
-  it("changes the name other players see, within limits", async () => {
-    const cookie = await register("renamer");
-    const put = (name: string) =>
-      SELF.fetch(`${BASE}/api/account/name`, {
+describe("username", () => {
+  it("is the public name: set without a password, unique, and keeps its capitalisation", async () => {
+    const cookie = await register("first_name");
+    const put = (username: string, c = cookie) =>
+      SELF.fetch(`${BASE}/api/account/username`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json", Cookie: cookie },
-        body: JSON.stringify({ name }),
+        headers: { "Content-Type": "application/json", Cookie: c },
+        body: JSON.stringify({ username }),
       });
-    expect((await put("Sir Renamer")).status).toBe(200);
-    expect((await me(cookie)).account.name).toBe("Sir Renamer");
+    expect((await put("Sir_Renamer")).status).toBe(200);
+    const after = await me(cookie);
+    expect(after.account.name).toBe("Sir_Renamer");
+    expect((await post("/api/auth/login", { username: "sir_renamer", password: "first-password" })).status).toBe(200);
     expect((await put("x")).status).toBe(400);
     expect((await put("<script>")).status).toBe(400);
+    const other = await register("someone_else");
+    expect((await put("SIR_RENAMER", other)).status).toBe(409);
+  });
+
+  it("isn't asked of dev logins or guests", async () => {
+    const dev = await SELF.fetch(`${BASE}/api/auth/dev`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "fresh_dev" }),
+    });
+    expect(((await dev.json()) as { account: { needsUsername: boolean } }).account.needsUsername).toBe(false);
+    const guest = await post("/api/auth/guest", {});
+    expect(((await guest.json()) as { account: { needsUsername: boolean } }).account.needsUsername).toBe(false);
+  });
+
+  it("is asked for when an account has none, and a password can be added after", async () => {
+    const cookie = await register("will_drop");
+    // As if made with Google: no username, no password.
+    await env.DB.prepare(
+      "UPDATE accounts SET username = NULL, password_hash = NULL, kind = 'google', google_sub = 'g-1' WHERE username = 'will_drop'",
+    ).run();
+    const before = (await (await SELF.fetch(`${BASE}/api/me`, { headers: { Cookie: cookie } })).json()) as {
+      account: { needsUsername: boolean };
+    };
+    expect(before.account.needsUsername).toBe(true);
+    const set = await SELF.fetch(`${BASE}/api/account/username`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ username: "Picked_Later" }),
+    });
+    expect(((await set.json()) as { account: { needsUsername: boolean } }).account.needsUsername).toBe(false);
+    // The password needs only the password now.
+    expect((await post("/api/account/password", { password: "a-new-password" }, cookie)).status).toBe(200);
+    expect((await post("/api/auth/login", { username: "picked_later", password: "a-new-password" })).status).toBe(200);
   });
 });

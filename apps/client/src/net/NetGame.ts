@@ -4,6 +4,7 @@ import {
   decodeServer,
   encode,
   MAX_INPUTS_PER_MESSAGE,
+  type PlayerPlate,
   PROTOCOL_VERSION,
   type ServerMessage,
   type TickStats,
@@ -59,6 +60,11 @@ export interface NetGameOptions {
 export class NetGame implements GameMode {
   readonly kind = "online";
   readonly showFoeResource = false;
+  private players: PlayerPlate[] = [];
+
+  plates(): readonly PlayerPlate[] {
+    return this.players;
+  }
   localId = 0;
 
   private sock: PartySocket;
@@ -162,6 +168,9 @@ export class NetGame implements GameMode {
         this.localId = m.you;
         this.opts.onStatus(`Joined room “${m.room}” as player ${m.you + 1}`);
         this.readyResolve();
+        break;
+      case "players":
+        this.players = m.players;
         break;
       case "waiting":
         if (m.players < 2) this.opts.onStatus(`Room “${this.opts.room}”: waiting for an opponent…`);

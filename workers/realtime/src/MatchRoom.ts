@@ -9,7 +9,14 @@ import {
   recordMatch,
   resolveLoadout,
 } from "@edgewrath/db";
-import { decodeClient, encode, PROTOCOL_VERSION, packState, type ServerMessage } from "@edgewrath/protocol";
+import {
+  decodeClient,
+  encode,
+  type PlayerPlate,
+  PROTOCOL_VERSION,
+  packState,
+  type ServerMessage,
+} from "@edgewrath/protocol";
 import { type FighterLoadout, hashSeed } from "@edgewrath/sim";
 import { type Connection, type ConnectionContext, Server, type WSMessage } from "partyserver";
 import type { Env } from "./env.js";
@@ -45,6 +52,8 @@ export class MatchRoom extends Server<Env> {
 
   /** "ranked" rooms are created by the Matchmaker; room codes are always casual. */
   private mode: "casual" | "ranked" = "casual";
+  /** Names over heads, by slot. Kept across reconnects. */
+  private plates = new Map<number, PlayerPlate>();
 
   override async onStart(props?: Record<string, unknown>): Promise<void> {
     if (props?.mode === "ranked") await this.ctx.storage.put("mode", "ranked");
@@ -90,6 +99,7 @@ export class MatchRoom extends Server<Env> {
         let loadout: FighterLoadout = msg.loadout;
         let meta: SlotMeta | null = null;
         let key = st.key;
+        let character: { name: string; level: number } | null = null;
         if (this.mode === "ranked" && !(account && msg.characterId)) {
           this.send(conn, { t: "error", message: "Ranked needs a character on an account (guests count)." });
           conn.close(4004, "ranked");
@@ -100,6 +110,7 @@ export class MatchRoom extends Server<Env> {
             const ch = await getCharacter(this.env.DB, account.id, msg.characterId);
             loadout = resolveLoadout(ch, await listStash(this.env.DB, account.id), { ranked: this.mode === "ranked" });
             meta = { accountId: account.id, characterId: ch.id };
+            character = { name: ch.name, level: ch.level };
             key = `acct:${account.id}`;
           } catch {
             this.send(conn, { t: "error", message: "That character doesn't belong to you." });
@@ -119,6 +130,13 @@ export class MatchRoom extends Server<Env> {
         }
         conn.setState({ key, accountId: account?.id ?? null, slot });
         this.send(conn, { t: "welcome", you: slot, room: this.name, tickHz: TICK_HZ });
+        this.plates.set(slot, {
+          slot,
+          name: account?.display_name ?? "Guest",
+          role: account?.role ?? "player",
+          ...(character ? { character: character.name, level: character.level } : {}),
+        });
+        this.broadcast(encode({ t: "players", players: [...this.plates.values()] }));
         const players = this.match.slots.filter((s) => s?.connected).length;
         if (this.match.status === "waiting") this.broadcast(encode({ t: "waiting", players }));
         else if (this.match.lastJoinWasReconnect) this.broadcastOpponent(slot, "reconnected");

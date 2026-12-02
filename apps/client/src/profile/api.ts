@@ -51,6 +51,8 @@ export interface Me {
     email: string | null;
     /** An address waiting for its confirmation link to be followed. */
     pendingEmail: string | null;
+    /** Signed in (Google, Discord) without a username yet: the game asks for one. */
+    needsUsername: boolean;
     createdAt: number;
   };
   wallet: { gold: number; materials: Record<string, number> };
@@ -123,7 +125,8 @@ export const api = {
     call<Me>("/api/account/password", { method: "POST", body: JSON.stringify(b) }),
   addEmail: (email: string) => call<Me>("/api/account/email", { method: "POST", body: JSON.stringify({ email }) }),
   removeEmail: () => call<Me>("/api/account/email/remove", { method: "POST", body: "{}" }),
-  setName: (name: string) => call<Me>("/api/account/name", { method: "PUT", body: JSON.stringify({ name }) }),
+  setUsername: (username: string) =>
+    call<Me>("/api/account/username", { method: "PUT", body: JSON.stringify({ username }) }),
   forgot: (login: string) =>
     call<{ ok: true }>("/api/auth/forgot", { method: "POST", body: JSON.stringify({ login }) }),
   resetPassword: (token: string, password: string) =>

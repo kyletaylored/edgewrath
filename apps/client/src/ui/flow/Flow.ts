@@ -37,7 +37,7 @@ import {
   MAX_SLOTS,
   resolveGear,
 } from "../../profile/roster.js";
-import { openSignIn, roleBadge } from "../AccountDialogs.js";
+import { openPickUsername, openSignIn, roleBadge } from "../AccountDialogs.js";
 import { showDialog } from "../dialog.js";
 import { icon } from "../icons.js";
 import { note } from "../modal.js";
@@ -297,7 +297,7 @@ export class Flow {
       const dev = a.config.devLogin
         ? `<span class="devlogin"><input id="ac-dev" type="text" maxlength="24" placeholder="dev user" spellcheck="false" /><button id="ac-devgo" class="mini">Dev login</button></span>`
         : "";
-      const who = a.me.account.username ? `@${esc(a.me.account.username)}` : "Signed in";
+      const who = "Signed in";
       return `<div class="acct">${avatar}<div class="who"><b>${esc(a.me.account.name)} ${roleBadge(a.me.account.role)}</b><small>${guest ? "Guest · saved in this browser only" : who}</small></div>${score(a.me.wallet.gold, "Gold")}${
         guest
           ? `<button id="ac-create" class="mini primary" title="Keeps this guest's characters, gold and gear">Create account</button><button id="ac-signin" class="mini">Sign in</button><button id="ac-forget" class="mini" title="Your guest account lives in this browser's cookie">Forget guest</button>${dev}`
@@ -422,6 +422,7 @@ export class Flow {
   // ------------------------------------------------------------ main menu
 
   private guestTried = false;
+  private askedUsername = false;
 
   mainMenu(message?: string): void {
     // Online and not signed in: become a guest automatically (no sign-in needed).
@@ -477,6 +478,11 @@ export class Flow {
     });
     this.on("#mm-controls", "click", () => this.controls());
     this.on("#mm-about", "click", () => this.deps.about());
+    // Google and Discord accounts start without a username: ask once per visit.
+    if (acct.me?.account.needsUsername && !this.askedUsername) {
+      this.askedUsername = true;
+      openPickUsername(acct, () => this.mainMenu());
+    }
     this.on("#mm-report", "click", () => this.deps.report());
     this.on("#mm-smith", "click", () => void this.blacksmith(() => this.mainMenu()));
     this.nav?.focusFirst(".main-menu button:not([disabled])");

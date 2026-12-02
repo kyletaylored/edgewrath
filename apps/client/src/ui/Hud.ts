@@ -116,6 +116,8 @@ export class Hud {
   private resourceRow: HTMLDivElement;
   private pips: HTMLDivElement;
   private foeName: HTMLDivElement;
+  private plateLayer: HTMLDivElement;
+  private plateEls = new Map<number, HTMLDivElement>();
   private foeHp: Bar;
   private foeResource: Bar;
   private timer: HTMLDivElement;
@@ -188,6 +190,7 @@ export class Hud {
       this.controlsUntil = 0;
       this.syncControls();
     });
+    this.plateLayer = el("div", "nameplates", root);
     this.reticle = el("div", "reticle", root);
     this.crosshair = el("div", "crosshair", root);
     this.crosshair.hidden = true;
@@ -285,6 +288,36 @@ export class Hud {
   setCrosshair(visible: boolean): void {
     if (this.crosshair.hidden === !visible) return;
     this.crosshair.hidden = !visible;
+  }
+
+  /**
+   * Names over fighters' heads (online opponents). Devs and admins in purple. Screen positions come from Session,
+   * which projects a point above each head; null hides a plate (behind the camera).
+   */
+  setNameplates(plates: { id: number; x: number; y: number; name: string; staff: boolean; sub: string }[]): void {
+    const seen = new Set<number>();
+    for (const p of plates) {
+      seen.add(p.id);
+      let node = this.plateEls.get(p.id);
+      if (!node) {
+        node = el("div", "nameplate", this.plateLayer);
+        this.plateEls.set(p.id, node);
+      }
+      const key = `${p.name}|${p.staff}|${p.sub}`;
+      if (node.dataset.key !== key) {
+        node.dataset.key = key;
+        node.classList.toggle("staff", p.staff);
+        node.replaceChildren();
+        el("b", "", node).textContent = p.name;
+        if (p.sub) el("small", "", node).textContent = p.sub;
+      }
+      node.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+    }
+    for (const [id, node] of this.plateEls) {
+      if (seen.has(id)) continue;
+      node.remove();
+      this.plateEls.delete(id);
+    }
   }
 
   setReticle(pos: { x: number; y: number } | null): void {

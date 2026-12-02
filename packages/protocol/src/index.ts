@@ -31,8 +31,20 @@ export interface TickStats {
   samples: number;
 }
 
+/** Who's in a match, for the names over their heads. Set by the server from each account, so a dev colour can't be faked. */
+export interface PlayerPlate {
+  slot: number;
+  /** The account's username (or a guest's "Guest ABCD"). */
+  name: string;
+  role: "player" | "dev" | "admin";
+  /** The character fighting, when it's an account character. */
+  character?: string;
+  level?: number;
+}
+
 export type ServerMessage =
   | { t: "welcome"; you: number; room: string; tickHz: number }
+  | { t: "players"; players: PlayerPlate[] }
   | { t: "waiting"; players: number }
   | {
       t: "snap";

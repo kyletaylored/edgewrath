@@ -154,11 +154,3 @@ export async function finishPasswordReset(
   ]);
   return (await accountById(db, account.id)) as AccountRow;
 }
-
-/** Display name shown to other players. */
-export async function setDisplayName(db: D1Database, account: AccountRow, raw: unknown): Promise<void> {
-  const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
-  if (!/^[\p{L}\p{N} _'-]{2,24}$/u.test(name))
-    throw new GameError(400, "Names are 2 to 24 letters, numbers, spaces, ' - or _.");
-  await db.prepare("UPDATE accounts SET display_name = ? WHERE id = ?").bind(name, account.id).run();
-}

@@ -130,6 +130,31 @@ export function openSignIn(account: Account, opts: { create?: boolean; done: () 
   render();
 }
 
+/** Google and Discord accounts start without a username: ask for one (it's their name in the game). */
+export function openPickUsername(account: Account, done: () => void): void {
+  const m = openModal({ title: "Pick a username", icon: "user" });
+  m.body.innerHTML = `
+    <p>Your username is your name in EdgeWrath: other players see it over your head. You can change it later.</p>
+    <form id="pu-form" style="display:flex;flex-direction:column;gap:12px" novalidate>
+      <label class="field">Username<input id="pu-name" type="text" maxlength="20" spellcheck="false" autocomplete="username" /></label>
+      <p class="help" style="margin:0">3 to 20 letters, numbers, - or _. Unique, and kept the way you type it.</p>
+      <button type="submit" class="btn primary">Save</button>
+    </form>
+    <p id="pu-note" class="modal-note" hidden></p>`;
+  const status = m.el.querySelector<HTMLElement>("#pu-note") as HTMLElement;
+  m.el.querySelector<HTMLFormElement>("#pu-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      account.set(await api.setUsername(m.el.querySelector<HTMLInputElement>("#pu-name")?.value.trim() ?? ""));
+      m.close();
+      done();
+    } catch (err) {
+      note(status, (err as Error).message, "bad");
+    }
+  });
+  m.el.querySelector<HTMLInputElement>("#pu-name")?.focus();
+}
+
 /** From the emailed link (`/#reset=<token>`): choose a new password, which also signs you in. */
 export function openResetPassword(account: Account, token: string, done: (ok: boolean) => void): void {
   const m = openModal({ title: "Choose a new password", icon: "lock" });

@@ -238,6 +238,10 @@
   color: var(--ink-2);
   font: 600 11px / 16px var(--font-ui);
 }
+.badge.dev {
+  border-color: color-mix(in srgb, var(--staff) 55%, transparent);
+  color: var(--staff);
+}
 .badge.admin {
   border-color: var(--accent-line);
   color: var(--accent-ink);

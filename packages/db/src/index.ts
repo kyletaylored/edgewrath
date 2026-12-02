@@ -218,6 +218,8 @@ export async function upsertAccount(
     display_name: identity.displayName,
     avatar: identity.avatar ?? null,
     created_at: now,
+    kind: identity.discordId ? "discord" : "dev",
+    role: "player",
   };
 }
 
