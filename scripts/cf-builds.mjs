@@ -326,9 +326,12 @@ async function buildPlan() {
       // Turning previews on sends the whole base config, build token included.
       // --update-existing-previews resends it even when unchanged, so existing
       // Previews pick up base-config changes applied earlier without the flag.
-      const full = kind === "previews" && (!current.previews_enabled || !!flags["update-existing-previews"]);
+      const enabling = kind === "previews" && !current.previews_enabled;
+      const full = enabling || (kind === "previews" && !!flags["update-existing-previews"]);
+      // Previews being turned on need a build token; reuse the Worker's production one.
+      const token = enabling ? current.production_settings?.build_token_uuid : undefined;
       if (fieldChanges.length || varChanges.length || full)
-        changes.push({ section: kind, apiKey, fieldChanges, varChanges, full, desired });
+        changes.push({ section: kind, apiKey, fieldChanges, varChanges, full, enabling, token, desired });
     }
     if (changes.length) steps.push({ kind: "update", worker, changes });
   }
@@ -474,9 +477,10 @@ async function apply(steps) {
       for (const c of s.changes) {
         if (c.section === "productionBranch") body.git_repository = { branch: c.to };
         else if (c.section === "previewsEnabled") body.previews_enabled = c.to;
-        else if (c.full)
-          body[c.apiKey] = { ...fullSettings(c.desired, c.section), build_token_uuid: await buildTokenUuid() };
-        else {
+        else if (c.full) {
+          body[c.apiKey] = fullSettings(c.desired, c.section);
+          if (c.enabling) body[c.apiKey].build_token_uuid = c.token ?? (await buildTokenUuid());
+        } else {
           const patch = settingsPatch(c.fieldChanges, c.varChanges, prune);
           if (Object.keys(patch).length) body[c.apiKey] = patch;
         }
