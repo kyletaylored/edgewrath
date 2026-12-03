@@ -219,7 +219,11 @@ export class KayKitFighterView implements FighterViewLike {
   private syncItems(f: Fighter): void {
     const l = handItem(f, 0);
     const r = handItem(f, 1);
-    const key = `${l?.id}:${r?.id}`;
+    const ready = (it: typeof l) => {
+      const mk = it ? ITEM_MODEL_FOR[it.id] : undefined;
+      return mk ? this.assets.ready(ITEM_MODELS[mk]) : false;
+    };
+    const key = `${l?.id}:${ready(l)}:${r?.id}:${ready(r)}`;
     if (key === this.itemKey) return;
     this.itemKey = key;
     for (const it of this.items) it?.dispose();
@@ -237,8 +241,10 @@ export class KayKitFighterView implements FighterViewLike {
         if (node) {
           node.parent = slot; // item models are authored in rig units; the slot carries the rig scale
           if (hand === 1 && mk && FLIP_IN_RIGHT_HAND.has(mk)) {
-            node.rotationQuaternion = null;
-            node.rotation.y = Math.PI;
+            // glTF __root__ starts with a 180° Y rotationQuaternion; compose with it so the right hand actually flips.
+            node.rotationQuaternion = (node.rotationQuaternion ?? Quaternion.Identity()).multiply(
+              Quaternion.RotationAxis(Vector3.Up(), Math.PI),
+            );
           }
           for (const m of node.getChildMeshes(false)) {
             m.isPickable = false;

@@ -95,6 +95,7 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ### Fixed
 
+- One-handed axes held in the right hand now point upright instead of upside down in character previews and combat.
 - Issue triage no longer fails on every issue. Its free fallback, GitHub Models, was retired.
 
 ## [0.8.2] - 2026-11-28

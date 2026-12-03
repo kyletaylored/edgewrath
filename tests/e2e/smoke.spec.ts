@@ -243,3 +243,247 @@ test("real mouse clicks attack and mouse movement turns the camera", async ({ pa
   await page.mouse.up({ button: "right" });
   await expect.poll(async () => (await read()).swings, { timeout: 10_000 }).toBe(2);
 });
+
+function stubKayKitGltf(nodeName: string, rig = false): string {
+  const verts = new Float32Array([0, 0, 0, 0.2, 0, 0, 0, 1.85, 0]);
+  const uri = `data:application/octet-stream;base64,${Buffer.from(verts.buffer).toString("base64")}`;
+  const nodes = rig
+    ? [
+        { name: "Rig", children: [1, 2, 3] },
+        { name: "Body", mesh: 0 },
+        // KayKit grip frame: slot +Y forward, slot +X up in left hand and down in right (180° around +Y).
+        { name: "handslot.l", translation: [0.35, 1, 0], rotation: [-0.5, -0.5, 0.5, 0.5] },
+        { name: "handslot.r", translation: [-0.35, 1, 0], rotation: [-0.5, 0.5, -0.5, 0.5] },
+      ]
+    : [{ name: nodeName, mesh: 0 }];
+  return JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes,
+    meshes: [{ name: nodeName, primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ uri, byteLength: verts.byteLength }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: verts.byteLength }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [0.2, 1.85, 0] }],
+  });
+}
+
+function stubKayKitGlb(json: string): Buffer {
+  const padded = json.padEnd(Math.ceil(json.length / 4) * 4, " ");
+  const body = Buffer.from(padded, "utf8");
+  const head = Buffer.alloc(20);
+  head.writeUInt32LE(0x46546c67, 0);
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(20 + body.length, 8);
+  head.writeUInt32LE(body.length, 12);
+  head.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([head, body]);
+}
+
+test("axe orientation matches in left and right hands in character preview and combat, with greataxe intact", async ({
+  page,
+}) => {
+  const errors = watchErrors(page);
+  await page.route("**/api/**", (r) => r.abort());
+  // CI runners do not check out gitignored KayKit assets; serve minimal glTF/GLB rigs with the same slot transforms.
+  let useStubCdn: boolean | null = null;
+  const rigGlb = stubKayKitGlb(stubKayKitGltf("Body", true));
+  await page.route("**/cdn/**", async (route) => {
+    const url = new URL(route.request().url()).pathname;
+    if (useStubCdn === null) {
+      const probe = await route.fetch();
+      if (url === "/cdn/manifest.json") {
+        const data = (await probe.json().catch(() => ({ files: [] }))) as { files?: unknown[] };
+        useStubCdn = !Array.isArray(data.files) || data.files.length === 0;
+        if (!useStubCdn) {
+          await route.fulfill({ response: probe });
+          return;
+        }
+      } else if (probe.ok()) {
+        useStubCdn = false;
+        await route.fulfill({ response: probe });
+        return;
+      } else {
+        useStubCdn = true;
+      }
+    }
+    if (!useStubCdn) {
+      await route.continue();
+      return;
+    }
+    if (url === "/cdn/manifest.json") {
+      await route.fulfill({ contentType: "application/json", body: '{"files":["stub"]}' });
+      return;
+    }
+    if (url.endsWith(".glb")) {
+      await route.fulfill({ contentType: "model/gltf-binary", body: rigGlb });
+      return;
+    }
+    if (url.endsWith(".gltf")) {
+      const base =
+        url
+          .split("/")
+          .pop()
+          ?.replace(/\.gltf$/, "") ?? "item";
+      await route.fulfill({ contentType: "model/gltf+json", body: stubKayKitGltf(base) });
+      return;
+    }
+    await route.abort();
+  });
+
+  await page.goto("/?menu");
+  await expect(page.locator(".main-menu")).toBeVisible();
+
+  const measureDualAxes = () =>
+    page.evaluate(() => {
+      type SceneLike = {
+        meshes: {
+          name: string;
+          computeWorldMatrix(force?: boolean): { m: Float32Array };
+        }[];
+        animationGroups: { targetedAnimations: { animation: { enableBlending: boolean } }[] }[];
+      };
+      const h = (
+        window as unknown as {
+          __edgewrath: {
+            engine: { scenes: SceneLike[] };
+            session: {
+              preview?: { fighter: { action: unknown }; showcase: number } | null;
+              showCharacter(l: unknown, setIndex: number, side: string): void;
+            };
+          };
+        }
+      ).__edgewrath;
+      if (h.session.preview) {
+        h.session.preview.fighter.action = null;
+        h.session.preview.showcase = 10;
+      }
+      const scene = h.engine.scenes[0];
+      if (!scene) return null;
+      for (const g of scene.animationGroups) {
+        for (const ta of g.targetedAnimations) ta.animation.enableBlending = false;
+      }
+      const left = scene.meshes.find((m) => m.name.includes("handslot.l_axe_axe_1handed"));
+      const right = scene.meshes.find((m) => m.name.includes("handslot.r_axe_axe_1handed"));
+      if (!left || !right) return null;
+      const bladeDir = (mesh: (typeof scene.meshes)[number]) => {
+        const m = mesh.computeWorldMatrix(true).m;
+        const tx = (x: number, y: number, z: number) =>
+          [
+            x * (m[0] ?? 0) + y * (m[4] ?? 0) + z * (m[8] ?? 0) + (m[12] ?? 0),
+            x * (m[1] ?? 0) + y * (m[5] ?? 0) + z * (m[9] ?? 0) + (m[13] ?? 0),
+            x * (m[2] ?? 0) + y * (m[6] ?? 0) + z * (m[10] ?? 0) + (m[14] ?? 0),
+          ] as const;
+        // In axe_1handed.gltf, the blade edge is at x = -0.589 and the back of the head is at x = +0.125.
+        const blade = tx(-0.589, 0.75, 0);
+        const poll = tx(0.125, 0.75, 0);
+        const dx = blade[0] - poll[0];
+        const dy = blade[1] - poll[1];
+        const dz = blade[2] - poll[2];
+        const len = Math.hypot(dx, dy, dz) || 1;
+        return { x: dx / len, y: dy / len, z: dz / len };
+      };
+      const l = bladeDir(left);
+      const r = bladeDir(right);
+      return { leftY: l.y, rightY: r.y };
+    });
+
+  // 1. Character preview: equip an axe in both hands.
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { session: { showCharacter(l: unknown, setIndex: number, side: string): void } };
+      }
+    ).__edgewrath;
+    h.session.showCharacter({ cls: "barbarian", armor: "light", sets: [["axe", "axe"]] }, 0, "center");
+  });
+  await expect.poll(measureDualAxes, { timeout: 20_000 }).not.toBeNull();
+  const preview = await measureDualAxes();
+  expect(preview).not.toBeNull();
+  // Both hands point the axe blade upward (never downward into the ground), matching across the body's mirror plane.
+  expect(preview?.leftY ?? 0).toBeGreaterThan(0.25);
+  expect(preview?.rightY ?? 0).toBeGreaterThan(0.25);
+  expect(Math.abs((preview?.leftY ?? 0) - (preview?.rightY ?? 0))).toBeLessThan(0.25);
+
+  // 2. Two-handed greataxe in character preview (2H_Melee_Idle) and during combat.
+  const measureGreataxe = () =>
+    page.evaluate(() => {
+      type SceneLike = {
+        meshes: { name: string; computeWorldMatrix(force?: boolean): { m: Float32Array } }[];
+      };
+      const scene = (window as unknown as { __edgewrath: { engine: { scenes: SceneLike[] } } }).__edgewrath.engine
+        .scenes[0];
+      const ga = scene?.meshes.find((m) => m.name.includes("handslot.r_greataxe_axe_2handed"));
+      if (!ga) return null;
+      const m = ga.computeWorldMatrix(true).m;
+      const tipY = 1.2 * (m[5] ?? 0) + (m[13] ?? 0);
+      const gripY = m[13] ?? 0;
+      const bladeSpan = Math.hypot(1.24 * (m[0] ?? 0), 1.24 * (m[1] ?? 0), 1.24 * (m[2] ?? 0));
+      return { tipAboveGrip: tipY - gripY, bladeSpan };
+    });
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { session: { showCharacter(l: unknown, setIndex: number, side: string): void } };
+      }
+    ).__edgewrath;
+    h.session.showCharacter({ cls: "barbarian", armor: "light", sets: [["greataxe", "greataxe"]] }, 0, "center");
+  });
+  await expect.poll(measureGreataxe, { timeout: 15_000 }).not.toBeNull();
+  const gaPreview = await measureGreataxe();
+  expect(gaPreview?.bladeSpan ?? 0).toBeGreaterThan(0.5);
+
+  // 3. In combat: verify dual axes in set 1 and greataxe in set 2.
+  await page.goto("/?autostart=offline&seed=7&ai=dummy&training&cls=barbarian");
+  await waitForFight(page);
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { state(): { fighters: { loadout: { sets: (string | null)[][] } }[] } | null };
+      }
+    ).__edgewrath;
+    const f = h.state()?.fighters[0];
+    if (f)
+      f.loadout.sets = [
+        ["axe", "axe"],
+        ["greataxe", "greataxe"],
+      ];
+  });
+  await expect.poll(measureDualAxes, { timeout: 15_000 }).not.toBeNull();
+  const combat = await measureDualAxes();
+  expect(combat?.leftY ?? 0).toBeGreaterThan(0.25);
+  expect(combat?.rightY ?? 0).toBeGreaterThan(0.25);
+  expect(Math.abs((combat?.leftY ?? 0) - (combat?.rightY ?? 0))).toBeLessThan(0.25);
+
+  await page.evaluate(() => {
+    const h = (
+      window as unknown as {
+        __edgewrath: { state(): { fighters: { setIndex: number }[] } | null };
+      }
+    ).__edgewrath;
+    const f = h.state()?.fighters[0];
+    if (f) f.setIndex = 1;
+  });
+  await expect.poll(measureGreataxe, { timeout: 15_000 }).not.toBeNull();
+  const gaCombat = await measureGreataxe();
+  expect(gaCombat?.bladeSpan ?? 0).toBeGreaterThan(0.5);
+
+  if (!useStubCdn) {
+    useStubCdn = true;
+    await page.goto("/?menu");
+    await expect(page.locator(".main-menu")).toBeVisible();
+    await page.evaluate(() => {
+      const h = (
+        window as unknown as {
+          __edgewrath: { session: { showCharacter(l: unknown, setIndex: number, side: string): void } };
+        }
+      ).__edgewrath;
+      h.session.showCharacter({ cls: "barbarian", armor: "light", sets: [["axe", "axe"]] }, 0, "center");
+    });
+    await expect.poll(measureDualAxes, { timeout: 15_000 }).not.toBeNull();
+    const stubPreview = await measureDualAxes();
+    expect(stubPreview?.leftY ?? 0).toBeGreaterThan(0.25);
+    expect(stubPreview?.rightY ?? 0).toBeGreaterThan(0.25);
+  }
+  expect(errors.filter((e) => !e.includes("ERR_FAILED"))).toEqual([]);
+});
