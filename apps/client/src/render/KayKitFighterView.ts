@@ -219,7 +219,11 @@ export class KayKitFighterView implements FighterViewLike {
   private syncItems(f: Fighter): void {
     const l = handItem(f, 0);
     const r = handItem(f, 1);
-    const key = `${l?.id}:${r?.id}`;
+    const ready = (it: typeof l) => {
+      const mk = it ? ITEM_MODEL_FOR[it.id] : undefined;
+      return mk ? this.assets.ready(ITEM_MODELS[mk]) : false;
+    };
+    const key = `${l?.id}:${ready(l)}:${r?.id}:${ready(r)}`;
     if (key === this.itemKey) return;
     this.itemKey = key;
     for (const it of this.items) it?.dispose();
