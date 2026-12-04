@@ -598,7 +598,12 @@ export class KayKitFighterView implements FighterViewLike {
       else m.emissiveColor.set(glow * 0.9, glow * 0.5, glow * 0.1);
     }
     const raging = f.rageActive > 0;
-    for (const m of this.materials) m.emissiveColor.set(raging ? 0.35 + Math.sin(this.time * 9) * 0.1 : 0, 0, 0);
+    const burnFade = f.burn && f.burn.t > 0 && f.hp > 0 ? Math.min(1, f.burn.t / 0.25) : 0;
+    const burnGlow = burnFade * (0.3 + 0.12 * Math.sin(this.time * 19 + f.id) + 0.06 * Math.sin(this.time * 37));
+    const rageR = raging ? 0.35 + Math.sin(this.time * 9) * 0.1 : 0;
+    for (const m of this.materials) {
+      m.emissiveColor.set(Math.max(rageR, burnGlow * 0.95), burnGlow * 0.36, burnGlow * 0.05);
+    }
     this.root.scaling.setAll(this.baseScale * (raging ? 1.07 : 1));
   }
 

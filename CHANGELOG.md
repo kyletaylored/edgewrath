@@ -11,6 +11,11 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+### Changed
+
+- The Bad Idea (the flamethrower) now spews a billowing gout of flowing fire on both tap and hold attacks instead of a
+  straight beam, and burning fighters flicker with clinging flames and rising embers for the duration of the burn.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

@@ -335,11 +335,32 @@ describe("modern weapons", () => {
     expect(out.state.fighters[0]?.ammo.bomb?.mag).toBe(0);
   });
 
-  it("the flamethrower sets its target burning", () => {
+  it("the flamethrower sets its target burning for 4 damage over 2 s on both tap and hold", () => {
+    expect(ITEMS.flamethrower.burnOnHit).toEqual({ damage: 4, duration: 2 });
     const pyro = loadout("barbarian", "light", [["flamethrower", "flamethrower"]]);
-    const s = fightingSim(pyro, dummy("none"), 3);
-    const t = Math.ceil((ITEMS.flamethrower.tap.windup + 0.4) / DT);
-    const out = run(s, t, (k) => [input({ buttons: k === 0 ? BTN.RIGHT : 0 })]);
-    expect(out.fighters[1]?.burn).not.toBeNull();
+
+    // Tap attack: applies 2 dps burn for 2 s (~4 burn damage across 120 centi-rounded ticks).
+    const tapSim = fightingSim(pyro, dummy("none"), 3);
+    const tapFireTicks = Math.ceil((ITEMS.flamethrower.tap.windup + 0.05) / DT);
+    const afterTap = run(tapSim, tapFireTicks, (k) => [input({ buttons: k === 0 ? BTN.RIGHT : 0 })]);
+    const tapFoe = afterTap.fighters[1];
+    expect(tapFoe?.burn).not.toBeNull();
+    expect(tapFoe?.burn?.dps).toBe(2);
+    const hpAtBurnStart = tapFoe?.hp ?? 0;
+    const burnRem = tapFoe?.burn?.t ?? 0;
+    expect(burnRem).toBeGreaterThan(1.9);
+    expect(burnRem).toBeLessThanOrEqual(2);
+    const afterTapBurn = run(afterTap, Math.ceil((burnRem + 0.1) / DT), () => [input()]);
+    expect(afterTapBurn.fighters[1]?.burn).toBeNull();
+    const burnDealt = hpAtBurnStart - (afterTapBurn.fighters[1]?.hp ?? 0);
+    expect(Math.abs(burnDealt - burnRem * 2)).toBeLessThan(0.5);
+
+    // Hold attack: channels and applies the same 4-over-2-s burn on hit.
+    const holdSim = fightingSim(pyro, dummy("none"), 4);
+    const holdTicks = Math.ceil((0.25 + ITEMS.flamethrower.hold.windup + 0.35) / DT);
+    const afterHold = run(holdSim, holdTicks, (k) => [input({ buttons: k < holdTicks - 2 ? BTN.LEFT : 0 })]);
+    const holdFoe = afterHold.fighters[1];
+    expect(holdFoe?.burn).not.toBeNull();
+    expect(holdFoe?.burn?.dps).toBe(2);
   });
 });

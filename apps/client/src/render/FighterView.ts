@@ -653,9 +653,18 @@ export class FighterView {
       m.emissiveColor.set(glow * 0.9, glow * 0.55, glow * 0.1);
     }
 
-    // Rage: reddened skin and a little swole.
+    // Rage: reddened skin and a little swole. Burning: flickering firelight across skin and armor.
     const raging = f.rageActive > 0;
-    this.skinMat.emissiveColor.set(raging ? 0.45 + Math.sin(this.time * 9) * 0.1 : 0, raging ? 0.05 : 0, 0);
+    const burnFade = f.burn && f.burn.t > 0 && f.hp > 0 ? Math.min(1, f.burn.t / 0.25) : 0;
+    const burnGlow = burnFade * (0.3 + 0.12 * Math.sin(this.time * 19 + f.id) + 0.06 * Math.sin(this.time * 37));
+    const rageR = raging ? 0.45 + Math.sin(this.time * 9) * 0.1 : 0;
+    this.skinMat.emissiveColor.set(
+      Math.max(rageR, burnGlow * 0.95),
+      Math.max(raging ? 0.05 : 0, burnGlow * 0.36),
+      burnGlow * 0.05,
+    );
+    this.torsoMat.emissiveColor.set(burnGlow * 0.85, burnGlow * 0.3, burnGlow * 0.04);
+    this.legMat.emissiveColor.set(burnGlow * 0.7, burnGlow * 0.24, burnGlow * 0.03);
     const s = (f.loadout.cls === "barbarian" ? 1.08 : 0.95) * (raging ? 1.07 : 1);
     this.root.scaling.setAll(s);
   }
