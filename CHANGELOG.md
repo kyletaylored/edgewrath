@@ -11,6 +11,10 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+### Changed
+
+- Clearing a Horde wave now restores 15% of max HP (up to max HP) before choosing a blessing for the next wave.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added

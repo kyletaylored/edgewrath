@@ -181,7 +181,7 @@ export function llmsFull(version: string): string {
   parts.push(
     "## Horde mode and blessings",
     "",
-    `Survive waves; bosses arrive on milestone waves. HP carries over; stamina, poise and ammo refill. After each wave pick one of three blessings within ${HORDE.blessingTimeout} s; they last for the run.`,
+    `Survive waves; bosses arrive on milestone waves. Clearing a wave restores ${Math.round(HORDE.waveHealPct * 100)}% of max HP (up to max HP); stamina, poise and ammo refill in full. After each wave pick one of three blessings within ${HORDE.blessingTimeout} s; they last for the run.`,
     "",
     ...Object.values(BLESSINGS).map((b) => `- ${b.name}: ${b.text}${b.repeatable ? " (can be picked again)" : ""}`),
     "",
