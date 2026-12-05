@@ -11,6 +11,8 @@ dated version, bumps `package.json`, commits and tags it; `pnpm deploy:productio
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-05
+
 ### Changed
 
 - Clearing a Horde wave now restores 15% of max HP (up to max HP) before choosing a blessing for the next wave.
@@ -275,7 +277,8 @@ First production release, at edgewrath.kyletaylor.dev.
 - Splash screen, character creation, gear screen and mode wizard.
 - Mouse and keyboard and gamepad controls, with button prompts that follow the device.
 
-[Unreleased]: https://github.com/kyletaylored/edgewrath/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/kyletaylored/edgewrath/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/kyletaylored/edgewrath/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/kyletaylored/edgewrath/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/kyletaylored/edgewrath/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/kyletaylored/edgewrath/compare/v0.8.0...v0.8.1
