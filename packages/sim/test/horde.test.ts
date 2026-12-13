@@ -134,6 +134,60 @@ describe("horde waves", () => {
     s = step(s, [input({ swap: 1 })], TICK_DT);
     expect(s.fighters[0]?.maxHp).toBe(Math.round(120 * 0.7));
   });
+
+  it("restores 15% of max HP when a wave is cleared without exceeding max HP", () => {
+    expect(HORDE.waveHealPct).toBe(0.15);
+
+    // 1. Player below max HP recovers 15% of max HP (18 HP on a 120 HP Barbarian) on wave clear.
+    let hurt = createHordeSim(8, loadout("barbarian"));
+    hurt = runIdle(hurt, ticks(HORDE.introTime));
+    const hurtPlayer = hurt.fighters[0];
+    if (!hurtPlayer) throw new Error("missing player");
+    hurtPlayer.hp = 50;
+    let clearedEvents: SimState["events"] = [];
+    for (let i = 0; i < 200 && hurt.horde?.phase === "fighting"; i++) {
+      killAll(hurt);
+      hurt = step(hurt, [NEUTRAL_INPUT], TICK_DT);
+      if (hurt.events.some((e) => e.type === "waveCleared")) clearedEvents = hurt.events;
+    }
+    expect(hurt.horde?.phase).toBe("blessing");
+    const expectedHeal = Math.round(120 * HORDE.waveHealPct);
+    expect(hurt.fighters[0]?.hp).toBe(50 + expectedHeal);
+    expect(clearedEvents).toContainEqual({ type: "heal", fighter: 0, amount: expectedHeal });
+
+    // Pick a non-healing blessing so the next wave begins with that recovered HP intact.
+    const nonHealIdx = hurt.horde?.choices.findIndex((c) => c !== "snackBreak" && c !== "glassCannon") ?? 0;
+    hurt = step(hurt, [input({ swap: nonHealIdx + 1 })], TICK_DT);
+    hurt = runIdle(hurt, ticks(HORDE.introTime));
+    expect(hurt.horde?.phase).toBe("fighting");
+    expect(hurt.horde?.wave).toBe(2);
+    expect(hurt.fighters[0]?.hp).toBe(50 + expectedHeal);
+
+    // 2. Player near max HP clamps cleanly at max HP.
+    let nearMax = createHordeSim(9, loadout("barbarian"));
+    nearMax = runIdle(nearMax, ticks(HORDE.introTime));
+    if (nearMax.fighters[0]) nearMax.fighters[0].hp = 115;
+    let nearMaxEvents: SimState["events"] = [];
+    for (let i = 0; i < 200 && nearMax.horde?.phase === "fighting"; i++) {
+      killAll(nearMax);
+      nearMax = step(nearMax, [NEUTRAL_INPUT], TICK_DT);
+      if (nearMax.events.some((e) => e.type === "waveCleared")) nearMaxEvents = nearMax.events;
+    }
+    expect(nearMax.fighters[0]?.hp).toBe(120);
+    expect(nearMaxEvents).toContainEqual({ type: "heal", fighter: 0, amount: 5 });
+
+    // 3. Player already at max HP stays at max HP and emits no heal event.
+    let full = createHordeSim(10, loadout("barbarian"));
+    full = runIdle(full, ticks(HORDE.introTime));
+    let fullEvents: SimState["events"] = [];
+    for (let i = 0; i < 200 && full.horde?.phase === "fighting"; i++) {
+      killAll(full);
+      full = step(full, [NEUTRAL_INPUT], TICK_DT);
+      if (full.events.some((e) => e.type === "waveCleared")) fullEvents = full.events;
+    }
+    expect(full.fighters[0]?.hp).toBe(120);
+    expect(fullEvents.some((e) => e.type === "heal")).toBe(false);
+  });
 });
 
 describe("HordeRunner", () => {

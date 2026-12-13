@@ -277,7 +277,7 @@ function render(): string {
     <section id="traits"><h2>Traits</h2><p>Pick one at character creation. Every trait has a perk and a flaw, and it's permanent.</p><div class="grid">${traits}</div></section>
 
     <section id="horde"><h2>Horde and blessings</h2>
-      <p>Survive waves of the cellar's residents. Bosses arrive on milestone waves. HP carries over between waves; stamina, poise and ammo refill. After each wave, pick one of three blessings within ${HORDE.blessingTimeout} s (or one is picked for you). Blessings last for the run.</p>
+      <p>Survive waves of the cellar's residents. Bosses arrive on milestone waves. Clearing a wave restores ${Math.round(HORDE.waveHealPct * 100)}% of max HP (up to max HP), while stamina, poise and ammo refill in full. After each wave, pick one of three blessings within ${HORDE.blessingTimeout} s (or one is picked for you). Blessings last for the run.</p>
       <h3>Blessings</h3><div class="grid">${blessings}</div>
       <h3>Enemies</h3>
       <table class="enemies"><thead><tr><th>Enemy</th><th>HP</th><th>Poise</th><th>Speed</th><th>Weapons</th><th>Boss drop</th></tr></thead><tbody>${enemies}</tbody></table>

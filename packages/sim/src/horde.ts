@@ -109,6 +109,7 @@ export function updateHorde(state: SimState, inputs: ReadonlyArray<InputFrame | 
       if (h.spawnTimer < 0) h.spawnTimer = 0;
       if (h.toSpawn === 0 && enemiesAlive(state) === 0 && h.bossId < 0) {
         state.events.push({ type: "waveCleared", wave: h.wave });
+        healWaveClear(state, player);
         offerBlessings(state, h);
       }
       break;
@@ -139,7 +140,7 @@ function beginWave(state: SimState, h: HordeState, player: Fighter): void {
   h.phase = "fighting";
   h.toSpawn = boss ? Math.floor(count / 2) : count;
   h.spawnTimer = 0.4;
-  // Fresh legs each wave (HP carries over; that's what Snack Break is for).
+  // Fresh legs each wave (clearing a wave restores HORDE.waveHealPct of max HP; Snack Break heals more).
   player.stamina = player.maxStamina;
   player.poise = player.maxPoise;
   resetAmmo(player);
@@ -204,6 +205,17 @@ function firesProjectiles(l: FighterLoadout): boolean {
   return l.sets.some((set) =>
     set.some((id) => !!id && (ITEMS[id].tap.kind === "projectile" || ITEMS[id].hold.kind === "projectile")),
   );
+}
+
+function healWaveClear(state: SimState, player: Fighter): void {
+  if (player.hp <= 0 || player.hp >= player.maxHp) return;
+  const rawHeal = Math.round(player.maxHp * HORDE.waveHealPct);
+  const nextHp = Math.min(player.maxHp, Math.round((player.hp + rawHeal) * 100) / 100);
+  const heal = Math.round((nextHp - player.hp) * 100) / 100;
+  if (heal > 0) {
+    player.hp = nextHp;
+    state.events.push({ type: "heal", fighter: player.id, amount: heal });
+  }
 }
 
 function offerBlessings(state: SimState, h: HordeState): void {

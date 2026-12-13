@@ -130,6 +130,7 @@ export const HORDE = {
   introTime: 3,
   blessingTimeout: 20,
   cycleLength: 20,
+  waveHealPct: 0.15,
   goldPerWave: 10,
   xpPerWave: 20,
 } as const;
